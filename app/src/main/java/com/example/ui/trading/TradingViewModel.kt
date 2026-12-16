@@ -8,6 +8,8 @@ import com.example.data.model.OrderExecuteRequest
 import com.example.data.model.OrderSide
 import com.example.data.model.OrderType
 import com.example.data.model.PositionDto
+import com.example.data.model.TelegramAlertPreferences
+import com.example.data.model.TelegramStatusResponse
 import com.example.data.model.WsEventType
 import com.example.data.remote.WsStreamEvent
 import com.example.data.repository.Mt5TradingRepository
@@ -48,6 +50,10 @@ data class TradingUiState(
   val editingPosition: PositionDto? = null,
   val closingPosition: PositionDto? = null,
   val isSubmittingOrder: Boolean = false,
+  val telegramStatus: TelegramStatusResponse? = null,
+  val showTelegramSheet: Boolean = false,
+  val isUpdatingTelegram: Boolean = false,
+  val isSendingTelegramTest: Boolean = false,
   val statusMessage: String? = null,
   val errorMessage: String? = null,
 )
@@ -149,6 +155,7 @@ class TradingViewModel(
             )
           }
           refreshAccountSummary()
+          fetchTelegramStatus()
           startMarketStream()
         }
         .onFailure { err ->
@@ -174,6 +181,8 @@ class TradingViewModel(
         connectionStatus = ConnectionStatus.DISCONNECTED,
         reconnectAttempt = 0,
         accountSummary = null,
+        telegramStatus = null,
+        showTelegramSheet = false,
         marketTicks = emptyMap(),
         statusMessage = "Disconnected from MT5 Gateway",
       )
@@ -189,6 +198,73 @@ class TradingViewModel(
         }
         .onFailure { err ->
           _uiState.update { it.copy(errorMessage = err.message ?: "Failed to refresh account") }
+        }
+    }
+  }
+
+  fun fetchTelegramStatus() {
+    viewModelScope.launch {
+      repository
+        .getTelegramSettings()
+        .onSuccess { status -> _uiState.update { it.copy(telegramStatus = status) } }
+    }
+  }
+
+  fun openTelegramSheet() {
+    _uiState.update { it.copy(showTelegramSheet = true) }
+    fetchTelegramStatus()
+  }
+
+  fun dismissTelegramSheet() {
+    _uiState.update { it.copy(showTelegramSheet = false) }
+  }
+
+  fun updateTelegramPreferences(preferences: TelegramAlertPreferences) {
+    viewModelScope.launch {
+      _uiState.update { it.copy(isUpdatingTelegram = true, errorMessage = null) }
+      repository
+        .updateTelegramSettings(preferences)
+        .onSuccess { updated ->
+          _uiState.update {
+            it.copy(
+              isUpdatingTelegram = false,
+              telegramStatus = updated,
+              statusMessage = "Telegram alert preferences saved",
+            )
+          }
+        }
+        .onFailure { err ->
+          _uiState.update {
+            it.copy(
+              isUpdatingTelegram = false,
+              errorMessage = err.message ?: "Failed to update Telegram preferences",
+            )
+          }
+        }
+    }
+  }
+
+  fun sendTelegramTestMessage(customMessage: String? = null) {
+    viewModelScope.launch {
+      _uiState.update { it.copy(isSendingTelegramTest = true, errorMessage = null) }
+      repository
+        .sendTelegramTest(customMessage?.takeIf { it.isNotBlank() })
+        .onSuccess { res ->
+          _uiState.update {
+            it.copy(
+              isSendingTelegramTest = false,
+              statusMessage = if (res.sent) res.message else null,
+              errorMessage = if (!res.sent) res.message else null,
+            )
+          }
+        }
+        .onFailure { err ->
+          _uiState.update {
+            it.copy(
+              isSendingTelegramTest = false,
+              errorMessage = err.message ?: "Failed to send Telegram test ping",
+            )
+          }
         }
     }
   }

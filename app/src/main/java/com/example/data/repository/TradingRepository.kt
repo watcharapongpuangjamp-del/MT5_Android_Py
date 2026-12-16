@@ -8,6 +8,10 @@ import com.example.data.model.OrderExecuteRequest
 import com.example.data.model.OrderModifyRequest
 import com.example.data.model.OrderResponse
 import com.example.data.model.PositionDto
+import com.example.data.model.TelegramAlertPreferences
+import com.example.data.model.TelegramStatusResponse
+import com.example.data.model.TelegramTestRequest
+import com.example.data.model.TelegramTestResponse
 import com.example.data.model.TokenResponse
 import com.example.data.remote.Mt5ApiService
 import com.example.data.remote.Mt5NetworkFactory
@@ -48,6 +52,14 @@ interface TradingRepository {
   suspend fun modifyPosition(ticket: Long, sl: Double?, tp: Double?): Result<PositionDto>
 
   suspend fun closePosition(ticket: Long, volume: Double? = null): Result<OrderCloseResponse>
+
+  suspend fun getTelegramSettings(): Result<TelegramStatusResponse>
+
+  suspend fun updateTelegramSettings(
+    preferences: TelegramAlertPreferences
+  ): Result<TelegramStatusResponse>
+
+  suspend fun sendTelegramTest(message: String? = null): Result<TelegramTestResponse>
 
   fun observeMarketStream(symbols: List<String>): Flow<WsStreamEvent>
 }
@@ -124,6 +136,33 @@ class Mt5TradingRepository(
     val current = _session.value ?: return Result.failure(IllegalStateException("Not authenticated"))
     val service = activeApiService ?: serviceFactory(current.baseUrl).also { activeApiService = it }
     return safeApiCall { service.closeOrder("Bearer ${current.accessToken}", ticket, volume) }
+  }
+
+  override suspend fun getTelegramSettings(): Result<TelegramStatusResponse> {
+    val current = _session.value ?: return Result.failure(IllegalStateException("Not authenticated"))
+    val service = activeApiService ?: serviceFactory(current.baseUrl).also { activeApiService = it }
+    return safeApiCall { service.getTelegramSettings("Bearer ${current.accessToken}") }
+  }
+
+  override suspend fun updateTelegramSettings(
+    preferences: TelegramAlertPreferences
+  ): Result<TelegramStatusResponse> {
+    val current = _session.value ?: return Result.failure(IllegalStateException("Not authenticated"))
+    val service = activeApiService ?: serviceFactory(current.baseUrl).also { activeApiService = it }
+    return safeApiCall {
+      service.updateTelegramSettings("Bearer ${current.accessToken}", preferences)
+    }
+  }
+
+  override suspend fun sendTelegramTest(message: String?): Result<TelegramTestResponse> {
+    val current = _session.value ?: return Result.failure(IllegalStateException("Not authenticated"))
+    val service = activeApiService ?: serviceFactory(current.baseUrl).also { activeApiService = it }
+    return safeApiCall {
+      service.sendTelegramTest(
+        "Bearer ${current.accessToken}",
+        TelegramTestRequest(message = message),
+      )
+    }
   }
 
   override fun observeMarketStream(symbols: List<String>): Flow<WsStreamEvent> {

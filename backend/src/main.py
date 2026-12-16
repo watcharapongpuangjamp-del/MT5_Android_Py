@@ -1,4 +1,4 @@
-"""FastAPI entrypoint for MT5 Trading Gateway (REST + real-time WebSocket streaming)."""
+"""FastAPI entrypoint for MT5 Trading Gateway (REST + WebSocket + Telegram Bot)."""
 
 import asyncio
 from contextlib import asynccontextmanager
@@ -29,11 +29,16 @@ from .schemas import (
     OrderModifyRequest,
     OrderResponse,
     PositionDto,
+    TelegramAlertPreferences,
+    TelegramStatusResponse,
+    TelegramTestRequest,
+    TelegramTestResponse,
     TokenResponse,
     WsEventType,
     WsStreamEnvelope,
 )
 from .security import create_access_token, decode_access_token, get_current_account
+from .telegram_service import TelegramBotService, get_telegram_service
 
 settings = get_settings()
 logger = configure_logging(settings.log_level)
@@ -41,19 +46,22 @@ logger = configure_logging(settings.log_level)
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    """Manage MetaTrader 5 terminal initialization and clean shutdown."""
+    """Manage MetaTrader 5 terminal and Telegram Bot polling lifecycle."""
     gateway = get_mt5_gateway()
+    telegram = get_telegram_service()
     await gateway.startup()
+    await telegram.start()
     try:
         yield
     finally:
+        await telegram.stop()
         await gateway.shutdown()
 
 
 app = FastAPI(
     title=settings.app_name,
     version=settings.app_version,
-    description="REST & WebSocket Gateway for MetaTrader 5 Mobile Trading Ecosystem.",
+    description="REST, WebSocket & Two-Way Telegram Gateway for MetaTrader 5 Mobile Engine.",
     openapi_url="/api/v1/openapi.json",
     docs_url="/docs",
     redoc_url="/redoc",
@@ -64,7 +72,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.allowed_origins,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
 )
 
@@ -120,12 +128,13 @@ async def http_exception_handler(_request: Request, exc: HTTPException) -> JSONR
 
 @app.get("/health", tags=["System"])
 async def health_check() -> dict[str, object]:
-    """Liveness check exposing active mode and version."""
+    """Liveness check exposing active MT5 mode and Telegram status."""
     return {
         "status": "ok",
         "service": settings.app_name,
         "version": settings.app_version,
         "mock_mode": settings.mt5_mock_mode,
+        "telegram_enabled": settings.telegram_enabled,
     }
 
 
@@ -192,8 +201,9 @@ async def create_order(
     payload: OrderExecuteRequest,
     account: tuple[int, str] = Depends(get_current_account),
     gateway: Mt5GatewayProtocol = Depends(get_mt5_gateway),
+    telegram: TelegramBotService = Depends(get_telegram_service),
 ) -> OrderResponse:
-    """Submit a BUY/SELL market or pending order to MetaTrader 5."""
+    """Submit a BUY/SELL market or pending order to MetaTrader 5 and notify Telegram."""
     account_id, _ = account
     logger.info(
         "Order requested account_id=%s symbol=%s side=%s type=%s volume=%s",
@@ -203,7 +213,9 @@ async def create_order(
         payload.order_type.value,
         payload.volume,
     )
-    return await gateway.execute_order(account_id=account_id, request=payload)
+    order_res = await gateway.execute_order(account_id=account_id, request=payload)
+    await telegram.notify_order_executed(order_res)
+    return order_res
 
 
 @app.patch(
@@ -249,16 +261,70 @@ async def close_order(
     ),
     account: tuple[int, str] = Depends(get_current_account),
     gateway: Mt5GatewayProtocol = Depends(get_mt5_gateway),
+    telegram: TelegramBotService = Depends(get_telegram_service),
 ) -> OrderCloseResponse:
     """Close an active position (full or partial) or cancel a pending order by ticket."""
-    account_id, _ = account
+    account_id, server = account
     logger.info(
         "Close order requested account_id=%s ticket=%s volume=%s",
         account_id,
         ticket,
         volume,
     )
-    return await gateway.close_order(account_id=account_id, ticket=ticket, volume=volume)
+    close_res = await gateway.close_order(account_id=account_id, ticket=ticket, volume=volume)
+    updated_balance: Optional[float] = None
+    try:
+        summary = await gateway.get_account_summary(account_id=account_id, server=server)
+        updated_balance = summary.balance
+    except GatewayDisconnectedError:
+        pass
+    await telegram.notify_position_closed(close_res, updated_balance=updated_balance)
+    return close_res
+
+
+@app.get(
+    f"{settings.api_v1_prefix}/telegram/settings",
+    response_model=TelegramStatusResponse,
+    responses={401: {"model": ApiError}},
+    tags=["Telegram"],
+)
+async def get_telegram_settings(
+    _account: tuple[int, str] = Depends(get_current_account),
+    telegram: TelegramBotService = Depends(get_telegram_service),
+) -> TelegramStatusResponse:
+    """Retrieve Telegram Bot status and active notification preferences."""
+    return telegram.get_status()
+
+
+@app.put(
+    f"{settings.api_v1_prefix}/telegram/settings",
+    response_model=TelegramStatusResponse,
+    responses={401: {"model": ApiError}},
+    tags=["Telegram"],
+)
+async def update_telegram_settings(
+    payload: TelegramAlertPreferences,
+    _account: tuple[int, str] = Depends(get_current_account),
+    telegram: TelegramBotService = Depends(get_telegram_service),
+) -> TelegramStatusResponse:
+    """Update Telegram notification preferences (open, close, margin, daily summary)."""
+    return telegram.update_preferences(payload)
+
+
+@app.post(
+    f"{settings.api_v1_prefix}/telegram/test",
+    response_model=TelegramTestResponse,
+    responses={401: {"model": ApiError}},
+    tags=["Telegram"],
+)
+async def send_telegram_test(
+    payload: Optional[TelegramTestRequest] = None,
+    _account: tuple[int, str] = Depends(get_current_account),
+    telegram: TelegramBotService = Depends(get_telegram_service),
+) -> TelegramTestResponse:
+    """Send a test ping message to all whitelisted Telegram chats."""
+    msg = payload.message if payload is not None else None
+    return await telegram.send_test_message(msg)
 
 
 def _resolve_ws_gateway() -> Mt5GatewayProtocol:

@@ -11,6 +11,10 @@ import com.example.data.model.OrderSide
 import com.example.data.model.OrderStatus
 import com.example.data.model.OrderType
 import com.example.data.model.PendingOrderDto
+import com.example.data.model.TelegramAlertPreferences
+import com.example.data.model.TelegramStatusResponse
+import com.example.data.model.TelegramTestRequest
+import com.example.data.model.TelegramTestResponse
 import com.example.data.model.TokenResponse
 import com.example.data.model.WsEventType
 import com.example.data.model.WsStreamEnvelope
@@ -92,5 +96,37 @@ class ApiContractSerializationTest {
     val wsJson = moshi.adapter(WsStreamEnvelope::class.java).toJson(wsEnvelope)
     assertTrue(wsJson.contains("\"event_type\":\"TICK\""))
     assertTrue(wsJson.contains("\"spread_points\":2"))
+  }
+
+  @Test
+  fun telegramContractsSerializeAndDeserializeWithSnakeCase() {
+    val prefs =
+      TelegramAlertPreferences(
+        notifyOrderOpen = true,
+        notifyOrderClose = false,
+        notifyMarginWarning = true,
+        notifyDailySummary = false,
+        marginWarningThresholdPct = 135.0,
+      )
+    val prefsJson = moshi.adapter(TelegramAlertPreferences::class.java).toJson(prefs)
+    assertTrue(prefsJson.contains("\"notify_order_close\":false"))
+    assertTrue(prefsJson.contains("\"margin_warning_threshold_pct\":135.0"))
+
+    val statusJson =
+      """{"enabled":true,"bot_configured":true,"polling_active":true,"allowed_chat_count":2,"preferences":$prefsJson}"""
+    val status = moshi.adapter(TelegramStatusResponse::class.java).fromJson(statusJson)
+    assertEquals(true, status?.enabled)
+    assertEquals(2, status?.allowedChatCount)
+    assertEquals(false, status?.preferences?.notifyOrderClose)
+
+    val testReqJson =
+      moshi.adapter(TelegramTestRequest::class.java).toJson(TelegramTestRequest("Ping!"))
+    assertTrue(testReqJson.contains("\"message\":\"Ping!\""))
+
+    val testResJson =
+      """{"sent":true,"delivered_chat_count":2,"message":"Test ping delivered to 2 chat(s)."}"""
+    val testRes = moshi.adapter(TelegramTestResponse::class.java).fromJson(testResJson)
+    assertEquals(true, testRes?.sent)
+    assertEquals(2, testRes?.deliveredChatCount)
   }
 }

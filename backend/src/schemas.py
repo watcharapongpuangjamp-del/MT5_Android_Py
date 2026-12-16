@@ -212,3 +212,45 @@ class WsStreamEnvelope(BaseModel):
     position: Optional[PositionDto] = None
     account_equity: Optional[float] = None
     error: Optional[ApiError] = None
+
+
+class TelegramAlertPreferences(BaseModel):
+    """Configurable Telegram alert notification toggles."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    notify_order_open: bool = True
+    notify_order_close: bool = True
+    notify_margin_warning: bool = True
+    notify_daily_summary: bool = True
+    margin_warning_threshold_pct: float = Field(default=150.0, ge=10.0, le=1000.0)
+
+
+class TelegramStatusResponse(BaseModel):
+    """GET/PUT /api/v1/telegram/settings response payload."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
+    bot_configured: bool
+    polling_active: bool
+    allowed_chat_count: int = Field(..., ge=0)
+    preferences: TelegramAlertPreferences
+
+
+class TelegramTestRequest(BaseModel):
+    """POST /api/v1/telegram/test request payload."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    message: Optional[str] = Field(default=None, max_length=256)
+
+
+class TelegramTestResponse(BaseModel):
+    """POST /api/v1/telegram/test response payload."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    sent: bool
+    delivered_chat_count: int = Field(..., ge=0)
+    message: str

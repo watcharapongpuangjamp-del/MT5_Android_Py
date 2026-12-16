@@ -23,8 +23,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Visibility
@@ -33,18 +35,23 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,6 +77,8 @@ import com.example.data.model.OrderSide
 import com.example.data.model.OrderType
 import com.example.data.model.PendingOrderDto
 import com.example.data.model.PositionDto
+import com.example.data.model.TelegramAlertPreferences
+import com.example.data.model.TelegramStatusResponse
 import com.example.ui.theme.AmberMethod
 import com.example.ui.theme.CrimsonContainer
 import com.example.ui.theme.CrimsonError
@@ -212,6 +221,8 @@ fun AccountHeaderCard(
   summary: AccountSummaryResponse?,
   connectionStatus: ConnectionStatus,
   reconnectAttempt: Int,
+  telegramStatus: TelegramStatusResponse?,
+  onOpenTelegramSettings: () -> Unit,
   onRefresh: () -> Unit,
   onDisconnect: () -> Unit,
 ) {
@@ -229,6 +240,15 @@ fun AccountHeaderCard(
         Triple(stringResource(R.string.status_connecting), CyanStream, CyanContainer)
       ConnectionStatus.DISCONNECTED ->
         Triple(stringResource(R.string.status_disconnected), CrimsonError, CrimsonContainer)
+    }
+
+  val (tgLabel, tgColor, tgBg) =
+    when {
+      telegramStatus == null -> Triple("TG • Sync", TextSecondary, ObsidianBg)
+      telegramStatus.enabled && telegramStatus.botConfigured ->
+        Triple("TG • Active", CyanStream, CyanContainer)
+      telegramStatus.botConfigured -> Triple("TG • Paused", AmberMethod, GoldContainer)
+      else -> Triple("TG • Setup", TextSecondary, ObsidianBg)
     }
 
   Surface(
@@ -267,25 +287,6 @@ fun AccountHeaderCard(
         }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
-          Surface(
-            shape = RoundedCornerShape(50),
-            color = statusBg,
-            border = BorderStroke(1.dp, statusColor.copy(alpha = 0.45f)),
-            modifier = Modifier.testTag("connection_status_badge"),
-          ) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(6.dp),
-              modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-            ) {
-              Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(statusColor))
-              Text(
-                text = statusText,
-                style = MaterialTheme.typography.labelSmall,
-                color = statusColor,
-              )
-            }
-          }
           IconButton(onClick = onRefresh, modifier = Modifier.testTag("refresh_account_button")) {
             Icon(
               imageVector = Icons.Filled.Refresh,
@@ -301,6 +302,54 @@ fun AccountHeaderCard(
               tint = CrimsonError,
               modifier = Modifier.size(20.dp),
             )
+          }
+        }
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Surface(
+          shape = RoundedCornerShape(50),
+          color = statusBg,
+          border = BorderStroke(1.dp, statusColor.copy(alpha = 0.45f)),
+          modifier = Modifier.testTag("connection_status_badge"),
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+          ) {
+            Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(statusColor))
+            Text(
+              text = "MT5 • $statusText",
+              style = MaterialTheme.typography.labelSmall,
+              color = statusColor,
+            )
+          }
+        }
+
+        Surface(
+          onClick = onOpenTelegramSettings,
+          shape = RoundedCornerShape(50),
+          color = tgBg,
+          border = BorderStroke(1.dp, tgColor.copy(alpha = 0.45f)),
+          modifier = Modifier.minimumInteractiveComponentSize().testTag("telegram_status_badge"),
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.NotificationsActive,
+              contentDescription = "Open Telegram bot settings",
+              tint = tgColor,
+              modifier = Modifier.size(14.dp),
+            )
+            Text(text = tgLabel, style = MaterialTheme.typography.labelSmall, color = tgColor)
           }
         }
       }
@@ -924,6 +973,201 @@ fun ClosePositionDialog(
       }
     },
   )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TelegramSettingsSheet(
+  telegramStatus: TelegramStatusResponse?,
+  isUpdating: Boolean,
+  isSendingTest: Boolean,
+  onDismiss: () -> Unit,
+  onSavePreferences: (TelegramAlertPreferences) -> Unit,
+  onSendTestPing: () -> Unit,
+) {
+  val initial = telegramStatus?.preferences ?: TelegramAlertPreferences()
+  var notifyOpen by remember(initial) { mutableStateOf(initial.notifyOrderOpen) }
+  var notifyClose by remember(initial) { mutableStateOf(initial.notifyOrderClose) }
+  var notifyMargin by remember(initial) { mutableStateOf(initial.notifyMarginWarning) }
+  var notifyDaily by remember(initial) { mutableStateOf(initial.notifyDailySummary) }
+  var thresholdText by remember(initial) {
+    mutableStateOf(initial.marginWarningThresholdPct.toString())
+  }
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    containerColor = ObsidianSurface,
+    contentColor = TextPrimary,
+  ) {
+    Column(
+      modifier =
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).testTag("telegram_settings_sheet"),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = "Two-Way Telegram Bot",
+            style = MaterialTheme.typography.titleLarge,
+            color = TextPrimary,
+          )
+          val statusDesc =
+            when {
+              telegramStatus == null -> "Loading status..."
+              telegramStatus.enabled && telegramStatus.botConfigured ->
+                "Active • Polling ${telegramStatus.allowedChatCount} whitelisted chat(s)"
+              telegramStatus.botConfigured ->
+                "Configured • Set TELEGRAM_ENABLED=true in backend/.env"
+              else -> "Not configured • Set TELEGRAM_BOT_TOKEN & Chat IDs"
+            }
+          Text(
+            text = statusDesc,
+            style = MaterialTheme.typography.bodySmall,
+            color =
+              if (telegramStatus?.enabled == true && telegramStatus.botConfigured) EmeraldPrimary
+              else TextSecondary,
+          )
+        }
+      }
+
+      HorizontalDivider(color = ObsidianBorder)
+
+      TelegramToggleRow(
+        title = "Order Open Alerts",
+        subtitle = "Notify when BUY/SELL or pending orders execute",
+        checked = notifyOpen,
+        onCheckedChange = { notifyOpen = it },
+        testTag = "switch_notify_open",
+      )
+      TelegramToggleRow(
+        title = "Position Closed Alerts",
+        subtitle = "Realized PnL and updated account balance",
+        checked = notifyClose,
+        onCheckedChange = { notifyClose = it },
+        testTag = "switch_notify_close",
+      )
+      TelegramToggleRow(
+        title = "Margin & Disconnect Warnings",
+        subtitle = "Alert on MT5 drop or Margin Level below threshold",
+        checked = notifyMargin,
+        onCheckedChange = { notifyMargin = it },
+        testTag = "switch_notify_margin",
+      )
+      TelegramToggleRow(
+        title = "Daily Trading Summary",
+        subtitle = "End-of-day trades, win rate, and net PnL report",
+        checked = notifyDaily,
+        onCheckedChange = { notifyDaily = it },
+        testTag = "switch_notify_daily",
+      )
+
+      TerminalTextField(
+        value = thresholdText,
+        onValueChange = { thresholdText = it },
+        label = "Margin Warning Threshold (%)",
+        placeholder = "150.0",
+        keyboardType = KeyboardType.Decimal,
+        modifier = Modifier.testTag("telegram_margin_threshold_input"),
+      )
+
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        OutlinedButton(
+          onClick = onSendTestPing,
+          enabled = !isSendingTest && !isUpdating,
+          border = BorderStroke(1.dp, CyanStream.copy(alpha = 0.6f)),
+          shape = RoundedCornerShape(12.dp),
+          modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("telegram_test_ping_button"),
+        ) {
+          if (isSendingTest) {
+            CircularProgressIndicator(
+              modifier = Modifier.size(16.dp),
+              color = CyanStream,
+              strokeWidth = 2.dp,
+            )
+          } else {
+            Icon(
+              imageVector = Icons.AutoMirrored.Filled.Send,
+              contentDescription = null,
+              tint = CyanStream,
+              modifier = Modifier.size(16.dp),
+            )
+          }
+          Spacer(modifier = Modifier.width(6.dp))
+          Text("Test Ping", color = CyanStream, fontWeight = FontWeight.SemiBold)
+        }
+
+        Button(
+          onClick = {
+            val threshold =
+              (thresholdText.toDoubleOrNull() ?: 150.0).coerceIn(10.0, 1000.0)
+            onSavePreferences(
+              TelegramAlertPreferences(
+                notifyOrderOpen = notifyOpen,
+                notifyOrderClose = notifyClose,
+                notifyMarginWarning = notifyMargin,
+                notifyDailySummary = notifyDaily,
+                marginWarningThresholdPct = threshold,
+              )
+            )
+          },
+          enabled = !isUpdating,
+          colors =
+            ButtonDefaults.buttonColors(containerColor = EmeraldPrimary, contentColor = ObsidianBg),
+          shape = RoundedCornerShape(12.dp),
+          modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("telegram_save_button"),
+        ) {
+          if (isUpdating) {
+            CircularProgressIndicator(
+              modifier = Modifier.size(16.dp),
+              color = ObsidianBg,
+              strokeWidth = 2.dp,
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+          }
+          Text("Save Alerts", fontWeight = FontWeight.Bold)
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun TelegramToggleRow(
+  title: String,
+  subtitle: String,
+  checked: Boolean,
+  onCheckedChange: (Boolean) -> Unit,
+  testTag: String,
+) {
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.SpaceBetween,
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+      Text(text = title, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+      Text(text = subtitle, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+    }
+    Switch(
+      checked = checked,
+      onCheckedChange = onCheckedChange,
+      colors =
+        SwitchDefaults.colors(
+          checkedThumbColor = ObsidianBg,
+          checkedTrackColor = EmeraldPrimary,
+          uncheckedThumbColor = TextSecondary,
+          uncheckedTrackColor = ObsidianBg,
+        ),
+      modifier = Modifier.testTag(testTag),
+    )
+  }
 }
 
 @Composable

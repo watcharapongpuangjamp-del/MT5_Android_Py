@@ -163,3 +163,34 @@ data class WsStreamEnvelope(
   @Json(name = "account_equity") val accountEquity: Double? = null,
   @Json(name = "error") val error: ApiError? = null,
 )
+
+@JsonClass(generateAdapter = true)
+data class TelegramAlertPreferences(
+  @Json(name = "notify_order_open") val notifyOrderOpen: Boolean = true,
+  @Json(name = "notify_order_close") val notifyOrderClose: Boolean = true,
+  @Json(name = "notify_margin_warning") val notifyMarginWarning: Boolean = true,
+  @Json(name = "notify_daily_summary") val notifyDailySummary: Boolean = true,
+  @Json(name = "margin_warning_threshold_pct") val marginWarningThresholdPct: Double = 150.0,
+)
+
+@JsonClass(generateAdapter = true)
+data class TelegramStatusResponse(
+  @Json(name = "enabled") val enabled: Boolean,
+  @Json(name = "bot_configured") val botConfigured: Boolean,
+  @Json(name = "polling_active") val pollingActive: Boolean,
+  @Json(name = "allowed_chat_count") val allowedChatCount: Int,
+  @Json(name = "preferences") val preferences: TelegramAlertPreferences,
+)
+
+@JsonClass(generateAdapter = true)
+data class TelegramTestRequest(
+  @Json(name = "message") val message: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class TelegramTestResponse(
+  @Json(name = "sent") val sent: Boolean,
+  @Json(name = "delivered_chat_count") val deliveredChatCount: Int,
+  @Json(name = "message") val message: String,
+)
+

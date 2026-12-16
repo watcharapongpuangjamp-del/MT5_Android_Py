@@ -91,6 +91,8 @@ fun TradingDashboardScreen(
             summary = uiState.accountSummary,
             connectionStatus = uiState.connectionStatus,
             reconnectAttempt = uiState.reconnectAttempt,
+            telegramStatus = uiState.telegramStatus,
+            onOpenTelegramSettings = viewModel::openTelegramSheet,
             onRefresh = viewModel::refreshAccountSummary,
             onDisconnect = viewModel::disconnect,
           )
@@ -194,6 +196,17 @@ fun TradingDashboardScreen(
       position = closingPos,
       onDismiss = viewModel::dismissCloseDialog,
       onCloseConfirm = { partial -> viewModel.submitClosePosition(closingPos.ticket, partial) },
+    )
+  }
+
+  if (uiState.showTelegramSheet) {
+    TelegramSettingsSheet(
+      telegramStatus = uiState.telegramStatus,
+      isUpdating = uiState.isUpdatingTelegram,
+      isSendingTest = uiState.isSendingTelegramTest,
+      onDismiss = viewModel::dismissTelegramSheet,
+      onSavePreferences = viewModel::updateTelegramPreferences,
+      onSendTestPing = { viewModel.sendTelegramTestMessage() },
     )
   }
 }

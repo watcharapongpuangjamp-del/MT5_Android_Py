@@ -7,6 +7,10 @@ import com.example.data.model.OrderExecuteRequest
 import com.example.data.model.OrderModifyRequest
 import com.example.data.model.OrderResponse
 import com.example.data.model.PositionDto
+import com.example.data.model.TelegramAlertPreferences
+import com.example.data.model.TelegramStatusResponse
+import com.example.data.model.TelegramTestRequest
+import com.example.data.model.TelegramTestResponse
 import com.example.data.model.TokenResponse
 import retrofit2.Response
 import retrofit2.http.Body
@@ -15,6 +19,7 @@ import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.PATCH
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -50,4 +55,21 @@ interface Mt5ApiService {
     @Path("ticket") ticket: Long,
     @Query("volume") volume: Double? = null,
   ): Response<OrderCloseResponse>
+
+  @GET("api/v1/telegram/settings")
+  suspend fun getTelegramSettings(
+    @Header("Authorization") bearerToken: String
+  ): Response<TelegramStatusResponse>
+
+  @PUT("api/v1/telegram/settings")
+  suspend fun updateTelegramSettings(
+    @Header("Authorization") bearerToken: String,
+    @Body request: TelegramAlertPreferences,
+  ): Response<TelegramStatusResponse>
+
+  @POST("api/v1/telegram/test")
+  suspend fun sendTelegramTest(
+    @Header("Authorization") bearerToken: String,
+    @Body request: TelegramTestRequest = TelegramTestRequest(),
+  ): Response<TelegramTestResponse>
 }

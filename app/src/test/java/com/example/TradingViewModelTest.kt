@@ -9,6 +9,9 @@ import com.example.data.model.OrderSide
 import com.example.data.model.OrderStatus
 import com.example.data.model.OrderType
 import com.example.data.model.PositionDto
+import com.example.data.model.TelegramAlertPreferences
+import com.example.data.model.TelegramStatusResponse
+import com.example.data.model.TelegramTestResponse
 import com.example.data.model.TokenResponse
 import com.example.data.model.WsEventType
 import com.example.data.model.WsStreamEnvelope
@@ -162,6 +165,47 @@ class TradingViewModelTest {
       assertNull(viewModel.uiState.value.pendingConfirmSide)
       assertEquals("Lot size must be between 0.01 and 100.0", viewModel.uiState.value.errorMessage)
     }
+
+  @Test
+  fun telegramSettingsLoadUpdateAndTestPingUpdateState() =
+    runTest(testDispatcher) {
+      val repo = FakeTradingRepository()
+      val viewModel = TradingViewModel(repo)
+
+      viewModel.onAccountIdChange("10020030")
+      viewModel.onPasswordChange("valid-pass")
+      viewModel.connect()
+      advanceUntilIdle()
+
+      assertTrue(viewModel.uiState.value.telegramStatus?.botConfigured == true)
+      assertEquals(1, viewModel.uiState.value.telegramStatus?.allowedChatCount)
+
+      viewModel.openTelegramSheet()
+      assertTrue(viewModel.uiState.value.showTelegramSheet)
+
+      val updatedPrefs =
+        TelegramAlertPreferences(
+          notifyOrderOpen = true,
+          notifyOrderClose = false,
+          notifyMarginWarning = true,
+          notifyDailySummary = false,
+          marginWarningThresholdPct = 125.0,
+        )
+      viewModel.updateTelegramPreferences(updatedPrefs)
+      advanceUntilIdle()
+
+      assertEquals(false, viewModel.uiState.value.telegramStatus?.preferences?.notifyOrderClose)
+      assertEquals(
+        125.0,
+        viewModel.uiState.value.telegramStatus?.preferences?.marginWarningThresholdPct ?: 0.0,
+        0.01,
+      )
+      assertEquals("Telegram alert preferences saved", viewModel.uiState.value.statusMessage)
+
+      viewModel.sendTelegramTestMessage("Check connection")
+      advanceUntilIdle()
+      assertEquals("Test ping delivered to 1 chat(s).", viewModel.uiState.value.statusMessage)
+    }
 }
 
 private class FakeTradingRepository : TradingRepository {
@@ -275,6 +319,35 @@ private class FakeTradingRepository : TradingRepository {
       )
     )
   }
+
+  private var telegramPreferences = TelegramAlertPreferences()
+
+  override suspend fun getTelegramSettings(): Result<TelegramStatusResponse> =
+    Result.success(
+      TelegramStatusResponse(
+        enabled = true,
+        botConfigured = true,
+        pollingActive = true,
+        allowedChatCount = 1,
+        preferences = telegramPreferences,
+      )
+    )
+
+  override suspend fun updateTelegramSettings(
+    preferences: TelegramAlertPreferences
+  ): Result<TelegramStatusResponse> {
+    telegramPreferences = preferences
+    return getTelegramSettings()
+  }
+
+  override suspend fun sendTelegramTest(message: String?): Result<TelegramTestResponse> =
+    Result.success(
+      TelegramTestResponse(
+        sent = true,
+        deliveredChatCount = 1,
+        message = "Test ping delivered to 1 chat(s).",
+      )
+    )
 
   override fun observeMarketStream(symbols: List<String>): Flow<WsStreamEvent> = streamFlow
 }

@@ -340,6 +340,8 @@ private fun EndpointContractCard(
     when (spec.method) {
       HttpMethodBadge.POST -> EmeraldContainer to EmeraldPrimary
       HttpMethodBadge.GET -> CyanContainer to CyanStream
+      HttpMethodBadge.PUT,
+      HttpMethodBadge.PATCH -> GoldContainer to GoldAccent
       HttpMethodBadge.DELETE -> CrimsonContainer to CrimsonError
       HttpMethodBadge.WS -> GoldContainer to AmberMethod
     }

@@ -3,6 +3,8 @@ package com.example.ui.contract
 enum class HttpMethodBadge(val label: String) {
   POST("POST"),
   GET("GET"),
+  PUT("PUT"),
+  PATCH("PATCH"),
   DELETE("DELETE"),
   WS("WS"),
 }
@@ -182,6 +184,60 @@ object ContractCatalog {
             .trimIndent(),
         statusCodes = listOf("101 Switching Protocols", "1008 Policy Violation"),
       ),
+      EndpointSpec(
+        id = "telegram_settings_get",
+        method = HttpMethodBadge.GET,
+        path = "/api/v1/telegram/settings",
+        title = "Get Two-Way Telegram Bot Status",
+        authRequired = true,
+        summary = "Returns Telegram Bot status, whitelisted chat count, and active alert preferences.",
+        requestSchema = "Authorization: Bearer <access_token>",
+        responseSchema =
+          """
+          {
+            "enabled": true,
+            "bot_configured": true,
+            "polling_active": true,
+            "allowed_chat_count": 1,
+            "preferences": { ...TelegramAlertPreferences }
+          }
+          """
+            .trimIndent(),
+        statusCodes = listOf("200 OK", "401 Unauthorized"),
+      ),
+      EndpointSpec(
+        id = "telegram_settings_put",
+        method = HttpMethodBadge.PUT,
+        path = "/api/v1/telegram/settings",
+        title = "Update Telegram Alert Preferences",
+        authRequired = true,
+        summary = "Toggles open/close/margin/daily alerts and margin warning threshold.",
+        requestSchema =
+          """
+          {
+            "notify_order_open": true,
+            "notify_order_close": true,
+            "notify_margin_warning": true,
+            "notify_daily_summary": true,
+            "margin_warning_threshold_pct": 150.0
+          }
+          """
+            .trimIndent(),
+        responseSchema = "{ \"enabled\": true, \"bot_configured\": true, ... }",
+        statusCodes = listOf("200 OK", "401 Unauthorized", "422 Validation Error"),
+      ),
+      EndpointSpec(
+        id = "telegram_test",
+        method = HttpMethodBadge.POST,
+        path = "/api/v1/telegram/test",
+        title = "Send Telegram Test Ping",
+        authRequired = true,
+        summary = "Delivers a test notification to all whitelisted Telegram chats.",
+        requestSchema = "{ \"message\": \"Optional custom ping\" }",
+        responseSchema =
+          "{ \"sent\": true, \"delivered_chat_count\": 1, \"message\": \"Test ping delivered\" }",
+        statusCodes = listOf("200 OK", "401 Unauthorized"),
+      ),
     )
 
   val models: List<ModelSpec> =
@@ -254,6 +310,19 @@ object ContractCatalog {
             ModelFieldSpec("error", "ApiError?", "Optional[ApiError]"),
           ),
       ),
+      ModelSpec(
+        id = "telegram_status",
+        name = "TelegramStatusResponse",
+        role = "Two-way Telegram bot state & preferences",
+        fields =
+          listOf(
+            ModelFieldSpec("enabled", "Boolean", "bool"),
+            ModelFieldSpec("bot_configured", "Boolean", "bool"),
+            ModelFieldSpec("polling_active", "Boolean", "bool"),
+            ModelFieldSpec("allowed_chat_count", "Int", "int"),
+            ModelFieldSpec("preferences", "TelegramAlertPreferences", "TelegramAlertPreferences"),
+          ),
+      ),
     )
 
   val ciJobs: List<CiJobSpec> =
@@ -264,10 +333,10 @@ object ContractCatalog {
         runner = "ubuntu-latest • Python 3.11",
         steps =
           listOf(
-            "Install requirements.txt (FastAPI, Pydantic v2, PyJWT)",
+            "Install requirements.txt (FastAPI, Pydantic v2, PyJWT, httpx)",
             "Lint syntax with flake8 src tests --max-line-length=100",
             "Verify formatting with black --check src tests",
-            "Execute pytest contract & schema validation suite",
+            "Execute pytest with MT5_MOCK_MODE=true (Contract, Gateway, Telegram)",
           ),
       ),
       CiJobSpec(
@@ -277,9 +346,9 @@ object ContractCatalog {
         steps =
           listOf(
             "Run Android Lint (./gradlew lint)",
-            "Run JVM Unit Tests (./gradlew testDebugUnitTest)",
+            "Run JVM & Robolectric Tests (./gradlew testDebugUnitTest)",
             "Assemble Debug APK (./gradlew assembleDebug)",
-            "Upload app-debug.apk artifact via actions/upload-artifact@v4",
+            "Upload app-debug.apk artifact via actions/upload-artifact@v6",
           ),
       ),
     )
@@ -290,22 +359,29 @@ object ContractCatalog {
     ├── .github/workflows/ci.yml
     ├── .gitignore                 (Python + Android/Gradle)
     ├── README.md                  (Architecture & Setup Guide)
+    ├── docs/PROJECT_STRUCTURE.md  (Thai Full Documentation)
     ├── backend/
     │   ├── .env.example
+    │   ├── pyproject.toml         (Black 100 & Pytest config)
     │   ├── requirements.txt
     │   ├── src/
     │   │   ├── config.py          (Env settings & logging)
     │   │   ├── schemas.py         (Pydantic v2 contract)
     │   │   ├── security.py        (HS256 JWT auth)
-    │   │   ├── mt5_gateway.py     (Phase 2 bridge protocol)
+    │   │   ├── mt5_gateway.py     (RealMt5Gateway + Mock)
+    │   │   ├── telegram_service.py(Two-way Telegram Bot)
     │   │   └── main.py            (FastAPI REST + WS)
-    │   └── tests/test_contract.py
+    │   └── tests/
+    │       ├── test_contract.py
+    │       ├── test_trading_gateway.py
+    │       └── test_telegram.py
     └── app/                       (Android Jetpack Compose)
         ├── build.gradle.kts
         └── src/main/java/com/example/
             ├── data/model/ApiModels.kt
             ├── data/remote/Mt5ApiService.kt
             ├── data/remote/Mt5WebSocketClient.kt
+            ├── data/repository/TradingRepository.kt
             └── ui/...
     """
       .trimIndent()
