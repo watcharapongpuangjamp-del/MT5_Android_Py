@@ -1,0 +1,41 @@
+package com.example.data.remote
+
+import com.example.data.model.AccountSummaryResponse
+import com.example.data.model.LoginRequest
+import com.example.data.model.OrderCloseResponse
+import com.example.data.model.OrderExecuteRequest
+import com.example.data.model.OrderResponse
+import com.example.data.model.TokenResponse
+import retrofit2.Response
+import retrofit2.http.Body
+import retrofit2.http.DELETE
+import retrofit2.http.GET
+import retrofit2.http.Header
+import retrofit2.http.POST
+import retrofit2.http.Path
+
+/**
+ * Retrofit contract interface aligned with FastAPI backend endpoints (/api/v1/...).
+ */
+interface Mt5ApiService {
+
+  @POST("api/v1/auth/login")
+  suspend fun login(@Body request: LoginRequest): Response<TokenResponse>
+
+  @GET("api/v1/account/summary")
+  suspend fun getAccountSummary(
+    @Header("Authorization") bearerToken: String
+  ): Response<AccountSummaryResponse>
+
+  @POST("api/v1/orders")
+  suspend fun executeOrder(
+    @Header("Authorization") bearerToken: String,
+    @Body request: OrderExecuteRequest,
+  ): Response<OrderResponse>
+
+  @DELETE("api/v1/orders/{ticket}")
+  suspend fun closeOrder(
+    @Header("Authorization") bearerToken: String,
+    @Path("ticket") ticket: Long,
+  ): Response<OrderCloseResponse>
+}

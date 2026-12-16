@@ -1,0 +1,91 @@
+# ================================
+# Python & FastAPI Backend
+# ================================
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Virtual Environments
+.venv/
+venv/
+ENV/
+env/
+env.bak/
+venv.bak/
+
+# Testing & Linters
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+.mypy_cache/
+.ruff_cache/
+coverage.xml
+*.cover
+*.py,cover
+
+# Environment Secrets
+.env
+.env.local
+.env.*.local
+backend/.env
+backend/.env.local
+
+# ================================
+# Android / Kotlin / Gradle
+# ================================
+*.iml
+.gradle/
+.kotlin/
+/local.properties
+local.properties
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+.idea/
+/build/
+app/build/
+/captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+debug.keystore
+*.jks
+.android-preview/
+
+# ================================
+# OS & Editor Artifacts
+# ================================
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~

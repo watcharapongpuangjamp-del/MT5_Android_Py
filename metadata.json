@@ -1,0 +1,6 @@
+{
+  "name": "MT5 Terminal",
+  "description": "MetaTrader 5 mobile trading ecosystem with FastAPI gateway, API contract schemas, and Android client architecture.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

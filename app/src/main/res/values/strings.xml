@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">MT5 Terminal</string>
+    <string name="phase_badge">PHASE 1 • CONTRACT</string>
+    <string name="terminal_subtitle">Monorepo Architecture &amp; API Schema</string>
+    <string name="tab_endpoints">Endpoints</string>
+    <string name="tab_models">Models</string>
+    <string name="tab_repo_ci">Repo &amp; CI</string>
+    <string name="status_contract_synced">Schema Parity: Pydantic ↔ Moshi</string>
+</resources>
