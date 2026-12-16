@@ -84,6 +84,25 @@ class PositionDto(BaseModel):
     opened_at: datetime
 
 
+class PendingOrderDto(BaseModel):
+    """Pending order representation returned inside Account Summary."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    ticket: int = Field(..., gt=0)
+    symbol: str = Field(..., min_length=2, max_length=24)
+    side: OrderSide
+    order_type: OrderType
+    volume: float = Field(..., gt=0.0)
+    price_open: float = Field(..., gt=0.0)
+    price_current: float = Field(..., gt=0.0)
+    sl: Optional[float] = Field(default=None, ge=0.0)
+    tp: Optional[float] = Field(default=None, ge=0.0)
+    magic: int = Field(default=0, ge=0)
+    comment: Optional[str] = Field(default=None, max_length=64)
+    placed_at: datetime
+
+
 class AccountSummaryResponse(BaseModel):
     """GET /api/v1/account/summary response payload."""
 
@@ -100,6 +119,7 @@ class AccountSummaryResponse(BaseModel):
     profit: float
     leverage: int = Field(..., ge=1)
     open_positions: List[PositionDto] = Field(default_factory=list)
+    pending_orders: List[PendingOrderDto] = Field(default_factory=list)
     updated_at: datetime
 
 
@@ -128,6 +148,15 @@ class OrderExecuteRequest(BaseModel):
         if self.order_type in (OrderType.LIMIT, OrderType.STOP) and self.price is None:
             raise ValueError("price is required when order_type is LIMIT or STOP")
         return self
+
+
+class OrderModifyRequest(BaseModel):
+    """PATCH /api/v1/orders/{ticket} request payload for updating SL/TP."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    sl: Optional[float] = Field(default=None, ge=0.0, description="Updated Stop Loss price")
+    tp: Optional[float] = Field(default=None, ge=0.0, description="Updated Take Profit price")
 
 
 class OrderResponse(BaseModel):

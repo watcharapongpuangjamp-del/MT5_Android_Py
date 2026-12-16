@@ -69,6 +69,22 @@ data class PositionDto(
 )
 
 @JsonClass(generateAdapter = true)
+data class PendingOrderDto(
+  @Json(name = "ticket") val ticket: Long,
+  @Json(name = "symbol") val symbol: String,
+  @Json(name = "side") val side: OrderSide,
+  @Json(name = "order_type") val orderType: OrderType,
+  @Json(name = "volume") val volume: Double,
+  @Json(name = "price_open") val priceOpen: Double,
+  @Json(name = "price_current") val priceCurrent: Double,
+  @Json(name = "sl") val sl: Double? = null,
+  @Json(name = "tp") val tp: Double? = null,
+  @Json(name = "magic") val magic: Int = 0,
+  @Json(name = "comment") val comment: String? = null,
+  @Json(name = "placed_at") val placedAt: String,
+)
+
+@JsonClass(generateAdapter = true)
 data class AccountSummaryResponse(
   @Json(name = "account_id") val accountId: Long,
   @Json(name = "server") val server: String,
@@ -81,6 +97,7 @@ data class AccountSummaryResponse(
   @Json(name = "profit") val profit: Double,
   @Json(name = "leverage") val leverage: Int,
   @Json(name = "open_positions") val openPositions: List<PositionDto> = emptyList(),
+  @Json(name = "pending_orders") val pendingOrders: List<PendingOrderDto> = emptyList(),
   @Json(name = "updated_at") val updatedAt: String,
 )
 
@@ -96,6 +113,12 @@ data class OrderExecuteRequest(
   @Json(name = "deviation") val deviation: Int = 20,
   @Json(name = "magic") val magic: Int = 1001,
   @Json(name = "comment") val comment: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class OrderModifyRequest(
+  @Json(name = "sl") val sl: Double? = null,
+  @Json(name = "tp") val tp: Double? = null,
 )
 
 @JsonClass(generateAdapter = true)

@@ -47,6 +47,7 @@ jobs:
         env:
           JWT_SECRET_KEY: "ci-ephemeral-test-secret-key-do-not-use-in-prod"
           MT5_ENVIRONMENT: "ci"
+          MT5_MOCK_MODE: "true"
         run: pytest -v --tb=short
 
   android-ci:

@@ -5,10 +5,12 @@ import com.example.data.model.LoginRequest
 import com.example.data.model.MarketTickDto
 import com.example.data.model.OrderCloseResponse
 import com.example.data.model.OrderExecuteRequest
+import com.example.data.model.OrderModifyRequest
 import com.example.data.model.OrderResponse
 import com.example.data.model.OrderSide
 import com.example.data.model.OrderStatus
 import com.example.data.model.OrderType
+import com.example.data.model.PendingOrderDto
 import com.example.data.model.TokenResponse
 import com.example.data.model.WsEventType
 import com.example.data.model.WsStreamEnvelope
@@ -38,7 +40,7 @@ class ApiContractSerializationTest {
   }
 
   @Test
-  fun orderExecuteAndCloseContractsDeserializeCorrectly() {
+  fun orderExecuteModifyAndCloseContractsDeserializeCorrectly() {
     val orderReq =
       OrderExecuteRequest(
         symbol = "EURUSD",
@@ -50,6 +52,10 @@ class ApiContractSerializationTest {
       )
     val orderReqJson = moshi.adapter(OrderExecuteRequest::class.java).toJson(orderReq)
     assertTrue(orderReqJson.contains("\"order_type\":\"MARKET\""))
+
+    val modifyJson = moshi.adapter(OrderModifyRequest::class.java).toJson(OrderModifyRequest(1.0820, 1.0980))
+    assertTrue(modifyJson.contains("\"sl\":1.082"))
+    assertTrue(modifyJson.contains("\"tp\":1.098"))
 
     val orderResJson =
       """{"ticket":550011,"symbol":"EURUSD","side":"BUY","volume":0.25,"price_open":1.085,"status":"FILLED","executed_at":"2026-12-16T10:00:00Z"}"""
@@ -64,11 +70,17 @@ class ApiContractSerializationTest {
   }
 
   @Test
-  fun accountSummaryAndWebSocketEnvelopeRoundTrip() {
+  fun accountSummaryPendingOrdersAndWebSocketEnvelopeRoundTrip() {
+    val pendingJson =
+      """{"ticket":700199,"symbol":"EURUSD","side":"BUY","order_type":"LIMIT","volume":0.10,"price_open":1.075,"price_current":1.085,"placed_at":"2026-12-16T10:00:00Z"}"""
+    val pending = moshi.adapter(PendingOrderDto::class.java).fromJson(pendingJson)
+    assertEquals(OrderType.LIMIT, pending?.orderType)
+
     val summaryJson =
-      """{"account_id":10020030,"server":"MetaQuotes-Demo","currency":"USD","balance":10000.0,"equity":10120.5,"margin":250.0,"free_margin":9870.5,"margin_level":4048.2,"profit":120.5,"leverage":100,"open_positions":[],"updated_at":"2026-12-16T10:00:00Z"}"""
+      """{"account_id":10020030,"server":"MetaQuotes-Demo","currency":"USD","balance":10000.0,"equity":10120.5,"margin":250.0,"free_margin":9870.5,"margin_level":4048.2,"profit":120.5,"leverage":100,"open_positions":[],"pending_orders":[$pendingJson],"updated_at":"2026-12-16T10:00:00Z"}"""
     val summary = moshi.adapter(AccountSummaryResponse::class.java).fromJson(summaryJson)
     assertEquals("USD", summary?.currency)
+    assertEquals(1, summary?.pendingOrders?.size)
     assertEquals(10120.5, summary?.equity ?: 0.0, 0.001)
 
     val wsEnvelope =

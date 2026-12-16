@@ -1,9 +1,16 @@
 <resources>
     <string name="app_name">MT5 Terminal</string>
-    <string name="phase_badge">PHASE 1 • CONTRACT</string>
+    <string name="phase_badge">PHASE 2 • LIVE</string>
     <string name="terminal_subtitle">Monorepo Architecture &amp; API Schema</string>
+    <string name="tab_trade">Trade</string>
+    <string name="tab_orders">Orders</string>
+    <string name="tab_contract">Contract</string>
     <string name="tab_endpoints">Endpoints</string>
     <string name="tab_models">Models</string>
     <string name="tab_repo_ci">Repo &amp; CI</string>
     <string name="status_contract_synced">Schema Parity: Pydantic ↔ Moshi</string>
+    <string name="status_connected">Connected</string>
+    <string name="status_reconnecting">Reconnecting</string>
+    <string name="status_connecting">Connecting</string>
+    <string name="status_disconnected">Disconnected</string>
 </resources>

@@ -13,21 +13,16 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -44,19 +39,11 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.material.icons.outlined.AccountTree
-import androidx.compose.material.icons.outlined.Api
-import androidx.compose.material.icons.outlined.DataObject
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.NavigationRailItemDefaults
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -93,128 +80,11 @@ import com.example.ui.theme.TextSecondary
 
 @Composable
 fun ContractConsoleScreen(
+  modifier: Modifier = Modifier,
   viewModel: ContractViewModel = viewModel(),
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-  BoxWithConstraints(
-    modifier =
-      Modifier.fillMaxSize()
-        .background(
-          Brush.verticalGradient(
-            colors = listOf(ObsidianBg, Color(0xFF0E1522), ObsidianBg)
-          )
-        )
-  ) {
-    val isExpanded = maxWidth >= 600.dp
-
-    if (isExpanded) {
-      Row(modifier = Modifier.fillMaxSize()) {
-        NavigationRail(
-          containerColor = ObsidianSurface,
-          contentColor = TextPrimary,
-          modifier = Modifier.fillMaxHeight(),
-        ) {
-          Spacer(modifier = Modifier.height(16.dp))
-          ConsoleTab.entries.forEach { tab ->
-            val selected = uiState.selectedTab == tab
-            NavigationRailItem(
-              selected = selected,
-              onClick = { viewModel.selectTab(tab) },
-              icon = { TabIcon(tab = tab, selected = selected) },
-              label = { Text(tabLabel(tab), maxLines = 1) },
-              colors =
-                NavigationRailItemDefaults.colors(
-                  selectedIconColor = EmeraldPrimary,
-                  selectedTextColor = EmeraldPrimary,
-                  indicatorColor = EmeraldContainer,
-                  unselectedIconColor = TextSecondary,
-                  unselectedTextColor = TextSecondary,
-                ),
-              modifier = Modifier.testTag("tab_${tab.name.lowercase()}"),
-            )
-          }
-        }
-        Scaffold(
-          containerColor = Color.Transparent,
-          contentWindowInsets = WindowInsets.safeDrawing,
-        ) { innerPadding ->
-          ConsoleBody(
-            uiState = uiState,
-            onToggleEndpoint = viewModel::toggleEndpoint,
-            onToggleModel = viewModel::toggleModel,
-            modifier = Modifier.padding(innerPadding),
-          )
-        }
-      }
-    } else {
-      Scaffold(
-        containerColor = Color.Transparent,
-        contentWindowInsets = WindowInsets.safeDrawing,
-        bottomBar = {
-          NavigationBar(
-            containerColor = ObsidianSurface,
-            tonalElevation = 4.dp,
-            modifier = Modifier.navigationBarsPadding(),
-          ) {
-            ConsoleTab.entries.forEach { tab ->
-              val selected = uiState.selectedTab == tab
-              NavigationBarItem(
-                selected = selected,
-                onClick = { viewModel.selectTab(tab) },
-                icon = { TabIcon(tab = tab, selected = selected) },
-                label = { Text(tabLabel(tab), maxLines = 1) },
-                colors =
-                  NavigationBarItemDefaults.colors(
-                    selectedIconColor = EmeraldPrimary,
-                    selectedTextColor = EmeraldPrimary,
-                    indicatorColor = EmeraldContainer,
-                    unselectedIconColor = TextSecondary,
-                    unselectedTextColor = TextSecondary,
-                  ),
-                modifier = Modifier.testTag("tab_${tab.name.lowercase()}"),
-              )
-            }
-          }
-        },
-      ) { innerPadding ->
-        ConsoleBody(
-          uiState = uiState,
-          onToggleEndpoint = viewModel::toggleEndpoint,
-          onToggleModel = viewModel::toggleModel,
-          modifier = Modifier.padding(innerPadding),
-        )
-      }
-    }
-  }
-}
-
-@Composable
-private fun TabIcon(tab: ConsoleTab, selected: Boolean) {
-  val icon =
-    when (tab) {
-      ConsoleTab.ENDPOINTS -> if (selected) Icons.Filled.Api else Icons.Outlined.Api
-      ConsoleTab.MODELS -> if (selected) Icons.Filled.DataObject else Icons.Outlined.DataObject
-      ConsoleTab.REPO_CI -> if (selected) Icons.Filled.AccountTree else Icons.Outlined.AccountTree
-    }
-  Icon(imageVector = icon, contentDescription = tabLabel(tab))
-}
-
-@Composable
-private fun tabLabel(tab: ConsoleTab): String =
-  when (tab) {
-    ConsoleTab.ENDPOINTS -> stringResource(R.string.tab_endpoints)
-    ConsoleTab.MODELS -> stringResource(R.string.tab_models)
-    ConsoleTab.REPO_CI -> stringResource(R.string.tab_repo_ci)
-  }
-
-@Composable
-private fun ConsoleBody(
-  uiState: ContractConsoleUiState,
-  onToggleEndpoint: (String) -> Unit,
-  onToggleModel: (String) -> Unit,
-  modifier: Modifier = Modifier,
-) {
   Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     LazyColumn(
       modifier = Modifier.fillMaxSize().widthIn(max = 840.dp),
@@ -225,13 +95,48 @@ private fun ConsoleBody(
 
       item(key = "topology") { ArchitectureTopologyBanner() }
 
+      item(key = "subtabs") {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          ConsoleTab.entries.forEach { tab ->
+            val selected = uiState.selectedTab == tab
+            FilterChip(
+              selected = selected,
+              onClick = { viewModel.selectTab(tab) },
+              leadingIcon = {
+                val icon =
+                  when (tab) {
+                    ConsoleTab.ENDPOINTS -> Icons.Filled.Api
+                    ConsoleTab.MODELS -> Icons.Filled.DataObject
+                    ConsoleTab.REPO_CI -> Icons.Filled.AccountTree
+                  }
+                Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(16.dp))
+              },
+              label = { Text(tabLabel(tab), maxLines = 1) },
+              colors =
+                FilterChipDefaults.filterChipColors(
+                  selectedContainerColor = EmeraldContainer,
+                  selectedLabelColor = EmeraldPrimary,
+                  selectedLeadingIconColor = EmeraldPrimary,
+                  containerColor = ObsidianSurface,
+                  labelColor = TextSecondary,
+                  iconColor = TextSecondary,
+                ),
+              modifier = Modifier.heightIn(min = 48.dp).testTag("tab_${tab.name.lowercase()}"),
+            )
+          }
+        }
+      }
+
       when (uiState.selectedTab) {
         ConsoleTab.ENDPOINTS -> {
           items(uiState.endpoints, key = { it.id }) { endpoint ->
             EndpointContractCard(
               spec = endpoint,
               expanded = uiState.expandedEndpointId == endpoint.id,
-              onToggle = { onToggleEndpoint(endpoint.id) },
+              onToggle = { viewModel.toggleEndpoint(endpoint.id) },
             )
           }
         }
@@ -240,7 +145,7 @@ private fun ConsoleBody(
             ModelContractCard(
               spec = model,
               expanded = uiState.expandedModelId == model.id,
-              onToggle = { onToggleModel(model.id) },
+              onToggle = { viewModel.toggleModel(model.id) },
             )
           }
         }
@@ -254,6 +159,14 @@ private fun ConsoleBody(
     }
   }
 }
+
+@Composable
+private fun tabLabel(tab: ConsoleTab): String =
+  when (tab) {
+    ConsoleTab.ENDPOINTS -> stringResource(R.string.tab_endpoints)
+    ConsoleTab.MODELS -> stringResource(R.string.tab_models)
+    ConsoleTab.REPO_CI -> stringResource(R.string.tab_repo_ci)
+  }
 
 @Composable
 private fun TerminalHeaderCard() {
@@ -334,9 +247,7 @@ private fun ArchitectureTopologyBanner() {
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-          Box(
-            modifier = Modifier.size(8.dp).clip(CircleShape).background(EmeraldPrimary)
-          )
+          Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(EmeraldPrimary))
           Text(
             text = stringResource(R.string.status_contract_synced),
             style = MaterialTheme.typography.labelSmall,
@@ -376,7 +287,7 @@ private fun ArchitectureTopologyBanner() {
         )
         TopologyNode(
           title = "MT5 Core",
-          subtitle = "Phase 2 Bridge",
+          subtitle = "Live / Mock SDK",
           accent = GoldAccent,
           modifier = Modifier.weight(1f),
         )

@@ -4,15 +4,19 @@ import com.example.data.model.AccountSummaryResponse
 import com.example.data.model.LoginRequest
 import com.example.data.model.OrderCloseResponse
 import com.example.data.model.OrderExecuteRequest
+import com.example.data.model.OrderModifyRequest
 import com.example.data.model.OrderResponse
+import com.example.data.model.PositionDto
 import com.example.data.model.TokenResponse
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Header
+import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.Path
+import retrofit2.http.Query
 
 /**
  * Retrofit contract interface aligned with FastAPI backend endpoints (/api/v1/...).
@@ -33,9 +37,17 @@ interface Mt5ApiService {
     @Body request: OrderExecuteRequest,
   ): Response<OrderResponse>
 
+  @PATCH("api/v1/orders/{ticket}")
+  suspend fun modifyOrder(
+    @Header("Authorization") bearerToken: String,
+    @Path("ticket") ticket: Long,
+    @Body request: OrderModifyRequest,
+  ): Response<PositionDto>
+
   @DELETE("api/v1/orders/{ticket}")
   suspend fun closeOrder(
     @Header("Authorization") bearerToken: String,
     @Path("ticket") ticket: Long,
+    @Query("volume") volume: Double? = null,
   ): Response<OrderCloseResponse>
 }

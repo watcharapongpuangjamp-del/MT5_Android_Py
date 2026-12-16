@@ -1,73 +1,12 @@
-"""Contract & schema verification tests for Phase 1 MT5 FastAPI Gateway."""
-
-from datetime import datetime, timezone
+"""Contract & schema verification tests for MT5 FastAPI Gateway."""
 
 from fastapi.testclient import TestClient
 
 from src.config import get_settings
 from src.main import app
-from src.mt5_gateway import get_mt5_gateway
-from src.schemas import (
-    AccountSummaryResponse,
-    LoginRequest,
-    OrderCloseResponse,
-    OrderExecuteRequest,
-    OrderResponse,
-    OrderSide,
-    OrderStatus,
-    OrderType,
-)
+from src.mt5_gateway import SimulationMt5Gateway, get_mt5_gateway
+from src.schemas import OrderSide, OrderType
 from src.security import create_access_token
-
-
-class FakeContractGateway:
-    """In-memory test double verifying API contract serialization end-to-end."""
-
-    async def authenticate(self, request: LoginRequest) -> bool:
-        return request.account_id == 10020030 and request.password == "test-pass"
-
-    async def get_account_summary(self, account_id: int, server: str) -> AccountSummaryResponse:
-        return AccountSummaryResponse(
-            account_id=account_id,
-            server=server,
-            currency="USD",
-            balance=10000.0,
-            equity=10000.0,
-            margin=0.0,
-            free_margin=10000.0,
-            margin_level=0.0,
-            profit=0.0,
-            leverage=100,
-            open_positions=[],
-            updated_at=datetime.now(timezone.utc),
-        )
-
-    async def execute_order(
-        self, account_id: int, request: OrderExecuteRequest
-    ) -> OrderResponse:
-        return OrderResponse(
-            ticket=550011,
-            symbol=request.symbol,
-            side=request.side,
-            volume=request.volume,
-            price_open=request.price or 1.0850,
-            sl=request.sl,
-            tp=request.tp,
-            status=OrderStatus.FILLED,
-            executed_at=datetime.now(timezone.utc),
-            message="Contract verified",
-        )
-
-    async def close_order(self, account_id: int, ticket: int) -> OrderCloseResponse:
-        return OrderCloseResponse(
-            ticket=ticket,
-            closed=True,
-            close_price=1.0865,
-            profit=15.0,
-            closed_at=datetime.now(timezone.utc),
-            message="Position closed",
-        )
-
 
 client = TestClient(app)
 
@@ -83,6 +22,8 @@ def test_health_and_openapi_contract_routes_registered() -> None:
     assert "/api/v1/account/summary" in paths
     assert "/api/v1/orders" in paths
     assert "/api/v1/orders/{ticket}" in paths
+    assert "patch" in paths["/api/v1/orders/{ticket}"]
+    assert "delete" in paths["/api/v1/orders/{ticket}"]
 
 
 def test_protected_routes_reject_unauthenticated_requests() -> None:
@@ -94,7 +35,14 @@ def test_protected_routes_reject_unauthenticated_requests() -> None:
         ).status_code
         == 401
     )
-    assert client.delete("/api/v1/orders/550011").status_code == 401
+    assert (
+        client.patch(
+            "/api/v1/orders/700101",
+            json={"sl": 1.0800, "tp": 1.0900},
+        ).status_code
+        == 401
+    )
+    assert client.delete("/api/v1/orders/700101").status_code == 401
 
 
 def test_pending_order_requires_price_validation() -> None:
@@ -113,13 +61,14 @@ def test_pending_order_requires_price_validation() -> None:
 
 
 def test_authenticated_contract_round_trip() -> None:
-    app.dependency_overrides[get_mt5_gateway] = lambda: FakeContractGateway()
+    sim_gateway = SimulationMt5Gateway(get_settings())
+    app.dependency_overrides[get_mt5_gateway] = lambda: sim_gateway
     try:
         login_res = client.post(
             "/api/v1/auth/login",
             json={
                 "account_id": 10020030,
-                "password": "test-pass",
+                "password": "demo-password",
                 "server": "MetaQuotes-Demo",
             },
         )

@@ -1,7 +1,10 @@
-"""FastAPI entrypoint defining Phase 1 REST and WebSocket API contracts."""
+"""FastAPI entrypoint for MT5 Trading Gateway (REST + real-time WebSocket streaming)."""
 
+import asyncio
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
-from typing import Optional
+import json
+from typing import AsyncIterator, List, Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, WebSocket, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -9,14 +12,23 @@ from fastapi.responses import JSONResponse
 from starlette.websockets import WebSocketDisconnect
 
 from .config import Settings, configure_logging, get_settings
-from .mt5_gateway import GatewayNotReadyError, Mt5GatewayProtocol, get_mt5_gateway
+from .mt5_gateway import (
+    GatewayDisconnectedError,
+    Mt5GatewayProtocol,
+    OrderNotFoundError,
+    OrderRejectedError,
+    OrderValidationError,
+    get_mt5_gateway,
+)
 from .schemas import (
     AccountSummaryResponse,
     ApiError,
     LoginRequest,
     OrderCloseResponse,
     OrderExecuteRequest,
+    OrderModifyRequest,
     OrderResponse,
+    PositionDto,
     TokenResponse,
     WsEventType,
     WsStreamEnvelope,
@@ -26,45 +38,84 @@ from .security import create_access_token, decode_access_token, get_current_acco
 settings = get_settings()
 logger = configure_logging(settings.log_level)
 
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    """Manage MetaTrader 5 terminal initialization and clean shutdown."""
+    gateway = get_mt5_gateway()
+    await gateway.startup()
+    try:
+        yield
+    finally:
+        await gateway.shutdown()
+
+
 app = FastAPI(
     title=settings.app_name,
     version=settings.app_version,
-    description="Phase 1 REST & WebSocket API Contract for MetaTrader 5 Mobile Engine.",
+    description="REST & WebSocket Gateway for MetaTrader 5 Mobile Trading Ecosystem.",
     openapi_url="/api/v1/openapi.json",
     docs_url="/docs",
     redoc_url="/redoc",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.allowed_origins,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
 )
 
 
-@app.exception_handler(GatewayNotReadyError)
-async def gateway_not_ready_handler(
-    _request: Request, exc: GatewayNotReadyError
+@app.exception_handler(GatewayDisconnectedError)
+async def gateway_disconnected_handler(
+    _request: Request, exc: GatewayDisconnectedError
 ) -> JSONResponse:
-    error = ApiError(
-        code="GATEWAY_NOT_IMPLEMENTED",
-        message=str(exc),
-        detail="Phase 1 defines config, security, and API schemas only.",
-    )
+    error = ApiError(code="MT5_DISCONNECTED", message=str(exc))
     return JSONResponse(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        content=error.model_dump(),
+    )
+
+
+@app.exception_handler(OrderValidationError)
+async def order_validation_handler(
+    _request: Request, exc: OrderValidationError
+) -> JSONResponse:
+    error = ApiError(code="ORDER_VALIDATION_ERROR", message=str(exc))
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        content=error.model_dump(),
+    )
+
+
+@app.exception_handler(OrderRejectedError)
+async def order_rejected_handler(
+    _request: Request, exc: OrderRejectedError
+) -> JSONResponse:
+    error = ApiError(code="ORDER_REJECTED", message=str(exc))
+    return JSONResponse(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        content=error.model_dump(),
+    )
+
+
+@app.exception_handler(OrderNotFoundError)
+async def order_not_found_handler(
+    _request: Request, exc: OrderNotFoundError
+) -> JSONResponse:
+    error = ApiError(code="ORDER_NOT_FOUND", message=str(exc))
+    return JSONResponse(
+        status_code=status.HTTP_404_NOT_FOUND,
         content=error.model_dump(),
     )
 
 
 @app.exception_handler(HTTPException)
 async def http_exception_handler(_request: Request, exc: HTTPException) -> JSONResponse:
-    error = ApiError(
-        code=f"HTTP_{exc.status_code}",
-        message=str(exc.detail),
-    )
+    error = ApiError(code=f"HTTP_{exc.status_code}", message=str(exc.detail))
     return JSONResponse(
         status_code=exc.status_code,
         content=error.model_dump(),
@@ -73,19 +124,20 @@ async def http_exception_handler(_request: Request, exc: HTTPException) -> JSONR
 
 
 @app.get("/health", tags=["System"])
-async def health_check() -> dict[str, str]:
-    """Liveness check for container and CI verification."""
+async def health_check() -> dict[str, object]:
+    """Liveness check exposing active mode and version."""
     return {
         "status": "ok",
         "service": settings.app_name,
         "version": settings.app_version,
+        "mock_mode": settings.mt5_mock_mode,
     }
 
 
 @app.post(
     f"{settings.api_v1_prefix}/auth/login",
     response_model=TokenResponse,
-    responses={401: {"model": ApiError}, 501: {"model": ApiError}},
+    responses={401: {"model": ApiError}, 503: {"model": ApiError}},
     tags=["Authentication"],
 )
 async def login(
@@ -94,7 +146,11 @@ async def login(
     app_settings: Settings = Depends(get_settings),
 ) -> TokenResponse:
     """Authenticate MT5 account credentials and issue a Bearer JWT token."""
-    logger.info("Authentication requested for account_id=%s server=%s", payload.account_id, payload.server)
+    logger.info(
+        "Authentication requested account_id=%s server=%s",
+        payload.account_id,
+        payload.server,
+    )
     authenticated = await gateway.authenticate(payload)
     if not authenticated:
         raise HTTPException(
@@ -113,14 +169,14 @@ async def login(
 @app.get(
     f"{settings.api_v1_prefix}/account/summary",
     response_model=AccountSummaryResponse,
-    responses={401: {"model": ApiError}, 501: {"model": ApiError}},
+    responses={401: {"model": ApiError}, 503: {"model": ApiError}},
     tags=["Account"],
 )
 async def get_account_summary(
     account: tuple[int, str] = Depends(get_current_account),
     gateway: Mt5GatewayProtocol = Depends(get_mt5_gateway),
 ) -> AccountSummaryResponse:
-    """Retrieve balance, equity, margin metrics, and active open positions."""
+    """Retrieve live balance, equity, margin metrics, open positions, and pending orders."""
     account_id, server = account
     return await gateway.get_account_summary(account_id=account_id, server=server)
 
@@ -129,7 +185,12 @@ async def get_account_summary(
     f"{settings.api_v1_prefix}/orders",
     response_model=OrderResponse,
     status_code=status.HTTP_201_CREATED,
-    responses={401: {"model": ApiError}, 422: {"model": ApiError}, 501: {"model": ApiError}},
+    responses={
+        400: {"model": ApiError},
+        401: {"model": ApiError},
+        422: {"model": ApiError},
+        503: {"model": ApiError},
+    },
     tags=["Orders"],
 )
 async def create_order(
@@ -140,39 +201,84 @@ async def create_order(
     """Submit a BUY/SELL market or pending order to MetaTrader 5."""
     account_id, _ = account
     logger.info(
-        "Order submission requested account_id=%s symbol=%s side=%s volume=%s",
+        "Order requested account_id=%s symbol=%s side=%s type=%s volume=%s",
         account_id,
         payload.symbol,
         payload.side.value,
+        payload.order_type.value,
         payload.volume,
     )
     return await gateway.execute_order(account_id=account_id, request=payload)
 
 
+@app.patch(
+    f"{settings.api_v1_prefix}/orders/{{ticket}}",
+    response_model=PositionDto,
+    responses={
+        400: {"model": ApiError},
+        401: {"model": ApiError},
+        404: {"model": ApiError},
+        503: {"model": ApiError},
+    },
+    tags=["Orders"],
+)
+async def modify_order(
+    payload: OrderModifyRequest,
+    ticket: int = Path(..., gt=0, description="Open MT5 position ticket number"),
+    account: tuple[int, str] = Depends(get_current_account),
+    gateway: Mt5GatewayProtocol = Depends(get_mt5_gateway),
+) -> PositionDto:
+    """Modify Stop Loss (SL) and/or Take Profit (TP) on an active position."""
+    account_id, _ = account
+    logger.info("Modify SL/TP requested account_id=%s ticket=%s", account_id, ticket)
+    return await gateway.modify_order(account_id=account_id, ticket=ticket, request=payload)
+
+
 @app.delete(
     f"{settings.api_v1_prefix}/orders/{{ticket}}",
     response_model=OrderCloseResponse,
-    responses={401: {"model": ApiError}, 404: {"model": ApiError}, 501: {"model": ApiError}},
+    responses={
+        401: {"model": ApiError},
+        404: {"model": ApiError},
+        422: {"model": ApiError},
+        503: {"model": ApiError},
+    },
     tags=["Orders"],
 )
 async def close_order(
     ticket: int = Path(..., gt=0, description="MT5 order/position ticket number"),
+    volume: Optional[float] = Query(
+        default=None,
+        gt=0.0,
+        description="Optional partial close volume; omit for full close",
+    ),
     account: tuple[int, str] = Depends(get_current_account),
     gateway: Mt5GatewayProtocol = Depends(get_mt5_gateway),
 ) -> OrderCloseResponse:
-    """Close an active position or cancel a pending order by ticket ID."""
+    """Close an active position (full or partial) or cancel a pending order by ticket."""
     account_id, _ = account
-    logger.info("Order close requested account_id=%s ticket=%s", account_id, ticket)
-    return await gateway.close_order(account_id=account_id, ticket=ticket)
+    logger.info(
+        "Close order requested account_id=%s ticket=%s volume=%s",
+        account_id,
+        ticket,
+        volume,
+    )
+    return await gateway.close_order(account_id=account_id, ticket=ticket, volume=volume)
+
+
+def _resolve_ws_gateway() -> Mt5GatewayProtocol:
+    provider = app.dependency_overrides.get(get_mt5_gateway, get_mt5_gateway)
+    return provider()
 
 
 @app.websocket(f"{settings.api_v1_prefix}/ws/stream")
 async def market_stream_ws(
     websocket: WebSocket,
     token: Optional[str] = Query(default=None, description="JWT access token"),
-    symbols: str = Query(default="EURUSD,XAUUSD", description="Comma-separated symbol feed"),
+    symbols: Optional[str] = Query(default=None, description="Comma-separated symbol feed"),
+    interval_ms: Optional[int] = Query(default=None, ge=100, le=10000),
 ) -> None:
-    """Real-time market tick and position update WebSocket contract."""
+    """Real-time market tick, open position PnL, and account equity WebSocket stream."""
     auth_header = websocket.headers.get("authorization", "")
     resolved_token = token
     if not resolved_token and auth_header.lower().startswith("bearer "):
@@ -184,23 +290,78 @@ async def market_stream_ws(
 
     try:
         payload = decode_access_token(resolved_token, settings)
-    except HTTPException:
+        account_id = int(payload["sub"])
+        server = str(payload.get("server", ""))
+    except (HTTPException, KeyError, ValueError):
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="Invalid token")
         return
 
     await websocket.accept()
-    logger.info(
-        "WebSocket contract stream opened account_id=%s symbols=%s",
-        payload.get("sub"),
-        symbols,
+    subscribed_symbols: List[str] = (
+        [s.strip().upper() for s in symbols.split(",") if s.strip()]
+        if symbols
+        else list(settings.default_symbols)
     )
+    stream_delay = (interval_ms or settings.ws_stream_interval_ms) / 1000.0
+    gateway = _resolve_ws_gateway()
+
+    logger.info(
+        "WebSocket stream started account_id=%s symbols=%s interval=%.2fs",
+        account_id,
+        ",".join(subscribed_symbols),
+        stream_delay,
+    )
+
     try:
-        heartbeat = WsStreamEnvelope(
-            event_type=WsEventType.ACCOUNT_HEARTBEAT,
-            timestamp=datetime.now(timezone.utc),
-        )
-        await websocket.send_json(heartbeat.model_dump(mode="json"))
         while True:
-            _ = await websocket.receive_text()
+            now = datetime.now(timezone.utc)
+            try:
+                for sym in subscribed_symbols:
+                    tick = await gateway.get_market_tick(sym)
+                    envelope = WsStreamEnvelope(
+                        event_type=WsEventType.TICK,
+                        timestamp=now,
+                        tick=tick,
+                    )
+                    await websocket.send_json(envelope.model_dump(mode="json"))
+
+                summary = await gateway.get_account_summary(account_id=account_id, server=server)
+                for position in summary.open_positions:
+                    pos_env = WsStreamEnvelope(
+                        event_type=WsEventType.POSITION_UPDATE,
+                        timestamp=now,
+                        position=position,
+                        account_equity=summary.equity,
+                    )
+                    await websocket.send_json(pos_env.model_dump(mode="json"))
+
+                heartbeat = WsStreamEnvelope(
+                    event_type=WsEventType.ACCOUNT_HEARTBEAT,
+                    timestamp=now,
+                    account_equity=summary.equity,
+                )
+                await websocket.send_json(heartbeat.model_dump(mode="json"))
+            except (GatewayDisconnectedError, OrderValidationError) as exc:
+                err_env = WsStreamEnvelope(
+                    event_type=WsEventType.ERROR,
+                    timestamp=now,
+                    error=ApiError(code="STREAM_ERROR", message=str(exc)),
+                )
+                await websocket.send_json(err_env.model_dump(mode="json"))
+
+            try:
+                inbound = await asyncio.wait_for(websocket.receive_text(), timeout=stream_delay)
+                try:
+                    cmd = json.loads(inbound)
+                    if isinstance(cmd, dict) and isinstance(cmd.get("symbols"), list):
+                        subscribed_symbols = [
+                            str(item).strip().upper()
+                            for item in cmd["symbols"]
+                            if str(item).strip()
+                        ]
+                except json.JSONDecodeError:
+                    pass
+            except asyncio.TimeoutError:
+                continue
     except WebSocketDisconnect:
-        logger.info("WebSocket contract stream closed account_id=%s", payload.get("sub"))
+        logger.info("WebSocket stream closed account_id=%s", account_id)
