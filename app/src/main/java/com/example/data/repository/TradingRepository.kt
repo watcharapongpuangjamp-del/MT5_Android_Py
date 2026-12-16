@@ -2,7 +2,9 @@ package com.example.data.repository
 
 import com.example.data.model.AccountSummaryResponse
 import com.example.data.model.ApiError
+import com.example.data.model.CandleTimeframe
 import com.example.data.model.LoginRequest
+import com.example.data.model.MarketHistoryResponse
 import com.example.data.model.OrderCloseResponse
 import com.example.data.model.OrderExecuteRequest
 import com.example.data.model.OrderModifyRequest
@@ -60,6 +62,12 @@ interface TradingRepository {
   ): Result<TelegramStatusResponse>
 
   suspend fun sendTelegramTest(message: String? = null): Result<TelegramTestResponse>
+
+  suspend fun getMarketHistory(
+    symbol: String,
+    timeframe: CandleTimeframe,
+    count: Int = 60,
+  ): Result<MarketHistoryResponse>
 
   fun observeMarketStream(symbols: List<String>): Flow<WsStreamEvent>
 }
@@ -161,6 +169,23 @@ class Mt5TradingRepository(
       service.sendTelegramTest(
         "Bearer ${current.accessToken}",
         TelegramTestRequest(message = message),
+      )
+    }
+  }
+
+  override suspend fun getMarketHistory(
+    symbol: String,
+    timeframe: CandleTimeframe,
+    count: Int,
+  ): Result<MarketHistoryResponse> {
+    val current = _session.value ?: return Result.failure(IllegalStateException("Not authenticated"))
+    val service = activeApiService ?: serviceFactory(current.baseUrl).also { activeApiService = it }
+    return safeApiCall {
+      service.getMarketHistory(
+        bearerToken = "Bearer ${current.accessToken}",
+        symbol = symbol,
+        timeframe = timeframe.name,
+        count = count,
       )
     }
   }

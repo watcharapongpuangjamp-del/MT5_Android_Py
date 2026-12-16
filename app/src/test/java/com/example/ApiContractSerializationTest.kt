@@ -1,7 +1,9 @@
 package com.example
 
 import com.example.data.model.AccountSummaryResponse
+import com.example.data.model.CandleTimeframe
 import com.example.data.model.LoginRequest
+import com.example.data.model.MarketHistoryResponse
 import com.example.data.model.MarketTickDto
 import com.example.data.model.OrderCloseResponse
 import com.example.data.model.OrderExecuteRequest
@@ -128,5 +130,18 @@ class ApiContractSerializationTest {
     val testRes = moshi.adapter(TelegramTestResponse::class.java).fromJson(testResJson)
     assertEquals(true, testRes?.sent)
     assertEquals(2, testRes?.deliveredChatCount)
+  }
+
+  @Test
+  fun marketHistoryCandlesDeserializeAndSerializeWithSnakeCase() {
+    val json =
+      """{"symbol":"XAUUSD","timeframe":"M15","candles":[{"timestamp":"2026-12-16T09:00:00Z","open":2640.0,"high":2648.5,"low":2638.2,"close":2645.5,"volume":412}],"updated_at":"2026-12-16T09:15:00Z"}"""
+    val history = moshi.adapter(MarketHistoryResponse::class.java).fromJson(json)
+    assertNotNull(history)
+    assertEquals("XAUUSD", history?.symbol)
+    assertEquals(CandleTimeframe.M15, history?.timeframe)
+    assertEquals(1, history?.candles?.size)
+    assertEquals(2645.5, history?.candles?.first()?.close ?: 0.0, 0.01)
+    assertEquals(412, history?.candles?.first()?.volume)
   }
 }

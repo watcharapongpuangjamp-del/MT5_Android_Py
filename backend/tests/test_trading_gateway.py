@@ -182,3 +182,32 @@ def test_websocket_stream_auth_and_live_ticks() -> None:
             assert msg1["tick"]["ask"] > msg1["tick"]["bid"]
     finally:
         app.dependency_overrides.clear()
+
+
+def test_market_history_candles_and_validation() -> None:
+    gateway = _make_gateway()
+    app.dependency_overrides[get_mt5_gateway] = lambda: gateway
+    try:
+        headers = _auth_headers()
+        res = client.get(
+            "/api/v1/market/history?symbol=XAUUSD&timeframe=M15&count=40",
+            headers=headers,
+        )
+        assert res.status_code == 200
+        body = res.json()
+        assert body["symbol"] == "XAUUSD"
+        assert body["timeframe"] == "M15"
+        candles = body["candles"]
+        assert len(candles) == 40
+        for bar in candles:
+            assert bar["high"] >= max(bar["open"], bar["close"])
+            assert bar["low"] <= min(bar["open"], bar["close"])
+
+        bad_sym = client.get(
+            "/api/v1/market/history?symbol=UNKNOWN&timeframe=H1&count=20",
+            headers=headers,
+        )
+        assert bad_sym.status_code == 422
+    finally:
+        app.dependency_overrides.clear()
+

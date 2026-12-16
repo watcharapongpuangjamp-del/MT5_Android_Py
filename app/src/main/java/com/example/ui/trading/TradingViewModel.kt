@@ -3,6 +3,8 @@ package com.example.ui.trading
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.AccountSummaryResponse
+import com.example.data.model.CandleDto
+import com.example.data.model.CandleTimeframe
 import com.example.data.model.MarketTickDto
 import com.example.data.model.OrderExecuteRequest
 import com.example.data.model.OrderSide
@@ -14,6 +16,10 @@ import com.example.data.model.WsEventType
 import com.example.data.remote.WsStreamEvent
 import com.example.data.repository.Mt5TradingRepository
 import com.example.data.repository.TradingRepository
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,6 +32,11 @@ enum class ConnectionStatus {
   CONNECTING,
   CONNECTED,
   RECONNECTING,
+}
+
+enum class ChartMode {
+  CANDLESTICK,
+  LINE,
 }
 
 data class TradingUiState(
@@ -41,6 +52,11 @@ data class TradingUiState(
   val marketTicks: Map<String, MarketTickDto> = emptyMap(),
   val watchlistSymbols: List<String> = listOf("EURUSD", "GBPUSD", "USDJPY", "XAUUSD", "BTCUSD"),
   val selectedSymbol: String = "EURUSD",
+  val chartMode: ChartMode = ChartMode.CANDLESTICK,
+  val selectedTimeframe: CandleTimeframe = CandleTimeframe.H1,
+  val candles: List<CandleDto> = emptyList(),
+  val isLoadingChart: Boolean = false,
+  val inspectedCandleIndex: Int? = null,
   val lotSizeInput: String = "0.10",
   val orderType: OrderType = OrderType.MARKET,
   val pendingPriceInput: String = "",
@@ -66,6 +82,7 @@ class TradingViewModel(
   val uiState: StateFlow<TradingUiState> = _uiState.asStateFlow()
 
   private var streamJob: Job? = null
+  private var chartJob: Job? = null
 
   fun onBaseUrlChange(value: String) {
     _uiState.update { it.copy(baseUrlInput = value, errorMessage = null) }
@@ -84,7 +101,27 @@ class TradingViewModel(
   }
 
   fun selectSymbol(symbol: String) {
-    _uiState.update { it.copy(selectedSymbol = symbol) }
+    if (_uiState.value.selectedSymbol == symbol && _uiState.value.candles.isNotEmpty()) return
+    _uiState.update { it.copy(selectedSymbol = symbol, inspectedCandleIndex = null) }
+    if (_uiState.value.isAuthenticated) {
+      fetchMarketHistory(symbol, _uiState.value.selectedTimeframe)
+    }
+  }
+
+  fun selectChartMode(mode: ChartMode) {
+    _uiState.update { it.copy(chartMode = mode) }
+  }
+
+  fun selectTimeframe(timeframe: CandleTimeframe) {
+    if (_uiState.value.selectedTimeframe == timeframe && _uiState.value.candles.isNotEmpty()) return
+    _uiState.update { it.copy(selectedTimeframe = timeframe, inspectedCandleIndex = null) }
+    if (_uiState.value.isAuthenticated) {
+      fetchMarketHistory(_uiState.value.selectedSymbol, timeframe)
+    }
+  }
+
+  fun setInspectedCandle(index: Int?) {
+    _uiState.update { it.copy(inspectedCandleIndex = index) }
   }
 
   fun onLotSizeChange(value: String) {
@@ -156,6 +193,7 @@ class TradingViewModel(
           }
           refreshAccountSummary()
           fetchTelegramStatus()
+          fetchMarketHistory(_uiState.value.selectedSymbol, _uiState.value.selectedTimeframe)
           startMarketStream()
         }
         .onFailure { err ->
@@ -174,6 +212,8 @@ class TradingViewModel(
   fun disconnect() {
     streamJob?.cancel()
     streamJob = null
+    chartJob?.cancel()
+    chartJob = null
     repository.logout()
     _uiState.update {
       it.copy(
@@ -184,6 +224,9 @@ class TradingViewModel(
         telegramStatus = null,
         showTelegramSheet = false,
         marketTicks = emptyMap(),
+        candles = emptyList(),
+        isLoadingChart = false,
+        inspectedCandleIndex = null,
         statusMessage = "Disconnected from MT5 Gateway",
       )
     }
@@ -200,6 +243,44 @@ class TradingViewModel(
           _uiState.update { it.copy(errorMessage = err.message ?: "Failed to refresh account") }
         }
     }
+  }
+
+  fun refreshChart() {
+    val state = _uiState.value
+    if (state.isAuthenticated) {
+      fetchMarketHistory(state.selectedSymbol, state.selectedTimeframe)
+    }
+  }
+
+  private fun fetchMarketHistory(symbol: String, timeframe: CandleTimeframe) {
+    chartJob?.cancel()
+    chartJob =
+      viewModelScope.launch {
+        _uiState.update { it.copy(isLoadingChart = true) }
+        repository
+          .getMarketHistory(symbol = symbol, timeframe = timeframe, count = 60)
+          .onSuccess { history ->
+            _uiState.update { state ->
+              if (state.selectedSymbol == history.symbol && state.selectedTimeframe == history.timeframe) {
+                state.copy(
+                  candles = history.candles,
+                  isLoadingChart = false,
+                  inspectedCandleIndex = null,
+                )
+              } else {
+                state.copy(isLoadingChart = false)
+              }
+            }
+          }
+          .onFailure { err ->
+            _uiState.update {
+              it.copy(
+                isLoadingChart = false,
+                errorMessage = err.message ?: "Failed to load chart history",
+              )
+            }
+          }
+      }
   }
 
   fun fetchTelegramStatus() {
@@ -314,7 +395,16 @@ class TradingViewModel(
       WsEventType.TICK -> {
         val tick = env.tick ?: return
         _uiState.update { state ->
-          state.copy(marketTicks = state.marketTicks + (tick.symbol to tick))
+          val updatedCandles =
+            if (tick.symbol == state.selectedSymbol && state.candles.isNotEmpty()) {
+              applyTickToCandles(state.candles, tick, state.selectedTimeframe)
+            } else {
+              state.candles
+            }
+          state.copy(
+            marketTicks = state.marketTicks + (tick.symbol to tick),
+            candles = updatedCandles,
+          )
         }
       }
       WsEventType.POSITION_UPDATE -> {
@@ -485,5 +575,61 @@ class TradingViewModel(
   override fun onCleared() {
     super.onCleared()
     streamJob?.cancel()
+    chartJob?.cancel()
+  }
+
+  private fun applyTickToCandles(
+    candles: List<CandleDto>,
+    tick: MarketTickDto,
+    timeframe: CandleTimeframe,
+  ): List<CandleDto> {
+    if (candles.isEmpty()) return candles
+    val last = candles.last()
+    val price = tick.bid
+    val bucketSec = timeframe.durationSeconds
+    val tickEpoch = parseUtcEpochSeconds(tick.timestamp)
+    val lastEpoch = parseUtcEpochSeconds(last.timestamp)
+
+    return if (tickEpoch != null && lastEpoch != null && (tickEpoch / bucketSec) > (lastEpoch / bucketSec)) {
+      val newBucketIso = formatUtcEpochSeconds((tickEpoch / bucketSec) * bucketSec)
+      val newBar =
+        CandleDto(
+          timestamp = newBucketIso,
+          open = last.close,
+          high = maxOf(last.close, price),
+          low = minOf(last.close, price),
+          close = price,
+          volume = 1,
+        )
+      (candles + newBar).takeLast(120)
+    } else {
+      val updatedLast =
+        last.copy(
+          high = maxOf(last.high, price),
+          low = minOf(last.low, price),
+          close = price,
+          volume = last.volume + 1,
+        )
+      candles.dropLast(1) + updatedLast
+    }
+  }
+
+  private fun parseUtcEpochSeconds(iso: String): Long? {
+    val clean = iso.substringBefore(".").removeSuffix("Z").substringBefore("+")
+    return runCatching {
+      val fmt =
+        SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
+          timeZone = TimeZone.getTimeZone("UTC")
+        }
+      (fmt.parse(clean)?.time ?: return null) / 1000L
+    }.getOrNull()
+  }
+
+  private fun formatUtcEpochSeconds(epochSeconds: Long): String {
+    val fmt =
+      SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+        timeZone = TimeZone.getTimeZone("UTC")
+      }
+    return fmt.format(Date(epochSeconds * 1000L))
   }
 }

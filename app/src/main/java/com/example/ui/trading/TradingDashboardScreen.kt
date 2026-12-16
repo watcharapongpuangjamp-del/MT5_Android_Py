@@ -99,6 +99,22 @@ fun TradingDashboardScreen(
         }
 
         if (!ordersOnlyMode) {
+          item(key = "market_chart") {
+            MarketChartCard(
+              symbol = uiState.selectedSymbol,
+              chartMode = uiState.chartMode,
+              timeframe = uiState.selectedTimeframe,
+              candles = uiState.candles,
+              activeTick = uiState.marketTicks[uiState.selectedSymbol],
+              isLoading = uiState.isLoadingChart,
+              inspectedCandleIndex = uiState.inspectedCandleIndex,
+              onSelectMode = viewModel::selectChartMode,
+              onSelectTimeframe = viewModel::selectTimeframe,
+              onInspectCandle = viewModel::setInspectedCandle,
+              onRefreshChart = viewModel::refreshChart,
+            )
+          }
+
           item(key = "market_watch_ticket") {
             MarketWatchAndTicketCard(
               uiState = uiState,

@@ -23,7 +23,9 @@ from .mt5_gateway import (
 from .schemas import (
     AccountSummaryResponse,
     ApiError,
+    CandleTimeframe,
     LoginRequest,
+    MarketHistoryResponse,
     OrderCloseResponse,
     OrderExecuteRequest,
     OrderModifyRequest,
@@ -280,6 +282,23 @@ async def close_order(
         pass
     await telegram.notify_position_closed(close_res, updated_balance=updated_balance)
     return close_res
+
+
+@app.get(
+    f"{settings.api_v1_prefix}/market/history",
+    response_model=MarketHistoryResponse,
+    responses={401: {"model": ApiError}, 422: {"model": ApiError}, 503: {"model": ApiError}},
+    tags=["Market"],
+)
+async def get_market_history(
+    symbol: str = Query(..., min_length=2, max_length=24, description="MT5 symbol e.g. EURUSD"),
+    timeframe: CandleTimeframe = Query(default=CandleTimeframe.H1),
+    count: int = Query(default=60, ge=10, le=300),
+    _account: tuple[int, str] = Depends(get_current_account),
+    gateway: Mt5GatewayProtocol = Depends(get_mt5_gateway),
+) -> MarketHistoryResponse:
+    """Retrieve historical OHLCV bars for interactive candlestick and line charts."""
+    return await gateway.get_market_history(symbol=symbol, timeframe=timeframe, count=count)
 
 
 @app.get(

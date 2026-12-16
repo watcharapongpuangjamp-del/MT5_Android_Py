@@ -163,6 +163,34 @@ object ContractCatalog {
         statusCodes = listOf("200 OK", "401 Unauthorized", "404 Not Found"),
       ),
       EndpointSpec(
+        id = "market_history",
+        method = HttpMethodBadge.GET,
+        path = "/api/v1/market/history",
+        title = "Historical OHLCV Candles",
+        authRequired = true,
+        summary = "Returns historical OHLCV bars for Candlestick and Line charts (M1–D1).",
+        requestSchema = "Query: ?symbol=EURUSD&timeframe=M15&count=40\nAuthorization: Bearer <access_token>",
+        responseSchema =
+          """
+          {
+            "symbol": "EURUSD",
+            "timeframe": "M15",
+            "candles": [
+              {
+                "timestamp": "ISO-8601 UTC",
+                "open": 1.0842,
+                "high": 1.0856,
+                "low": 1.0838,
+                "close": 1.0851,
+                "volume": 312
+              }
+            ]
+          }
+          """
+            .trimIndent(),
+        statusCodes = listOf("200 OK", "401 Unauthorized", "422 Validation Error"),
+      ),
+      EndpointSpec(
         id = "ws_stream",
         method = HttpMethodBadge.WS,
         path = "/api/v1/ws/stream",
@@ -297,6 +325,17 @@ object ContractCatalog {
           ),
       ),
       ModelSpec(
+        id = "market_history",
+        name = "MarketHistoryResponse",
+        role = "OHLCV candlestick history payload",
+        fields =
+          listOf(
+            ModelFieldSpec("symbol", "String", "str"),
+            ModelFieldSpec("timeframe", "CandleTimeframe", "M1 | M5 | M15 | M30 | H1 | H4 | D1"),
+            ModelFieldSpec("candles", "List<CandleDto>", "list[CandleDto]"),
+          ),
+      ),
+      ModelSpec(
         id = "ws_envelope",
         name = "WsStreamEnvelope",
         role = "WebSocket event union envelope",
@@ -382,7 +421,7 @@ object ContractCatalog {
             ├── data/remote/Mt5ApiService.kt
             ├── data/remote/Mt5WebSocketClient.kt
             ├── data/repository/TradingRepository.kt
-            └── ui/...
+            └── ui/trading/TradingChartCard.kt (Vico Charts)
     """
       .trimIndent()
 }

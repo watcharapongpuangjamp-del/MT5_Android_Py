@@ -16,8 +16,9 @@ A full-stack MetaTrader 5 mobile trading system pairing a **Python FastAPI + Met
 |  - Mt5TradingRepository           |         WSS / WebSocket Stream        |  - /api/v1/auth/login             |
 |  - Mt5ApiService (Retrofit)       | <===================================> |  - /api/v1/account/summary        |
 |  - Mt5WebSocketClient (OkHttp     |   Live Ticks, Positions & Equity      |  - /api/v1/orders (+ PATCH/DEL)   |
-|    with Exponential Backoff)      |                                       |  - /api/v1/ws/stream              |
-|  - TelegramSettingsSheet          |                                       |  - /api/v1/telegram/{settings,test}|
+|    with Exponential Backoff)      |                                       |  - /api/v1/market/history         |
+|  - TradingChartCard (Vico M3      |                                       |  - /api/v1/ws/stream              |
+|    Candlestick & Line Charts)     |                                       |  - /api/v1/telegram/{settings,test}|
 +-----------------------------------+                                       +--------+----------------+---------+
                                                                                      |                |
                                                   +----------------------------------+                |
@@ -72,7 +73,7 @@ A full-stack MetaTrader 5 mobile trading system pairing a **Python FastAPI + Met
 │       │   ├── data/remote/Mt5ApiService.kt           # Retrofit REST interface
 │       │   ├── data/remote/Mt5WebSocketClient.kt      # OkHttp WebSocket + exponential backoff
 │       │   ├── data/repository/TradingRepository.kt   # In-memory JWT session + API wrapper
-│       │   └── ui/                                    # Trading Dashboard, Orders, Telegram Sheet & Contract
+│       │   └── ui/                                    # Vico Charts, Dashboard, Orders, Telegram & Contract
 │       └── test/java/com/example/
 │           ├── ApiContractSerializationTest.kt
 │           └── TradingViewModelTest.kt
@@ -92,6 +93,7 @@ A full-stack MetaTrader 5 mobile trading system pairing a **Python FastAPI + Met
 | `POST` | `/api/v1/orders` | Bearer JWT | `OrderExecuteRequest` | `OrderResponse` |
 | `PATCH` | `/api/v1/orders/{ticket}` | Bearer JWT | `OrderModifyRequest` | `PositionDto` |
 | `DELETE` | `/api/v1/orders/{ticket}` | Bearer JWT | Optional `?volume=` | `OrderCloseResponse` |
+| `GET` | `/api/v1/market/history` | Bearer JWT | `?symbol=&timeframe=&count=` | `MarketHistoryResponse` |
 | `GET` | `/api/v1/telegram/settings` | Bearer JWT | — | `TelegramStatusResponse` |
 | `PUT` | `/api/v1/telegram/settings` | Bearer JWT | `TelegramAlertPreferences` | `TelegramStatusResponse` |
 | `POST` | `/api/v1/telegram/test` | Bearer JWT | `TelegramTestRequest` | `TelegramTestResponse` |
@@ -164,7 +166,8 @@ MT5_MOCK_MODE=true pytest -v
    - **Android Emulator**: use `http://10.0.2.2:8000` (pre-filled default).
    - **Physical Android Device on same Wi-Fi/LAN**: use `http://<YOUR_MACHINE_LAN_IP>:8000` (e.g., `http://192.168.1.50:8000`). Debug builds allow local cleartext HTTP via `app/src/debug/res/xml/network_security_config.xml`.
 3. Enter your MT5 numeric Account ID, Broker Server (e.g. `MetaQuotes-Demo`), and Password, then tap **Connect & Start Stream**.
-4. Tap the **TG** status badge in the account header to open the **Two-Way Telegram Bot** sheet, toggle alert categories (`Order Open`, `Position Closed`, `Margin & Disconnect`, `Daily Summary`), adjust the margin threshold, and tap **Test Ping**.
+4. Switch between **Candlestick** (with SMA-8 overlay) and **Line** (gradient area) chart modes, select timeframes (`M1`–`D1`), pinch to zoom, scroll horizontally, or drag across bars to inspect OHLC values updated live by WebSocket ticks.
+5. Tap the **TG** status badge in the account header to open the **Two-Way Telegram Bot** sheet, toggle alert categories (`Order Open`, `Position Closed`, `Margin & Disconnect`, `Daily Summary`), adjust the margin threshold, and tap **Test Ping**.
 
 Run Android verification from repository root:
 

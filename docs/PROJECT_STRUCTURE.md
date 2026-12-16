@@ -14,10 +14,11 @@
 |  (Kotlin + Jetpack Compose + M3)  |                                       |      (Pydantic v2 + PyJWT)        |
 |                                   | <------------------------------------ |                                   |
 |  - AppShell / TradingDashboard    |         WSS / WebSocket Stream        |  - /api/v1/auth/login             |
-|  - TelegramSettingsSheet          | <===================================> |  - /api/v1/account/summary        |
+|  - TradingChartCard (Vico M3)     | <===================================> |  - /api/v1/account/summary        |
 |  - Mt5TradingRepository           |   Market Ticks, Positions & Equity    |  - /api/v1/orders (+ PATCH/DEL)   |
-|  - Mt5ApiService (Retrofit)       |                                       |  - /api/v1/ws/stream              |
-|  - Mt5WebSocketClient (OkHttp)    |                                       |  - /api/v1/telegram/*             |
+|  - Mt5ApiService (Retrofit)       |                                       |  - /api/v1/market/history         |
+|  - Mt5WebSocketClient (OkHttp)    |                                       |  - /api/v1/ws/stream              |
+|  - TelegramSettingsSheet          |                                       |  - /api/v1/telegram/*             |
 +-----------------------------------+                                       +--------+----------------+---------+
                                                                                      |                |
                                                   +----------------------------------+                |
@@ -91,8 +92,9 @@
         │           ├── AppShell.kt               # Navigation Bar / Navigation Rail แบบ Adaptive (Trade, Orders, Contract)
         │           ├── theme/{Color,Theme,Type}.kt # Obsidian & Emerald/Gold Material 3 Theme
         │           ├── trading/
-        │           │   ├── TradingViewModel.kt   # StateFlow, WS stream handling & Telegram settings state
-        │           │   ├── TradingDashboardScreen.kt # หน้าจอหลัก (Login / Portfolio / Market Watch / Positions / Telegram Sheet)
+        │           │   ├── TradingViewModel.kt   # StateFlow, WS tick candle aggregation & Telegram state
+        │           │   ├── TradingChartCard.kt   # Interactive Vico Candlestick (SMA-8) & Line Chart
+        │           │   ├── TradingDashboardScreen.kt # หน้าจอหลัก (Login / Portfolio / Chart / Market Watch / Positions)
         │           │   └── TradingComponents.kt  # Reusable UI Cards, Dialogs และ TelegramSettingsSheet
         │           └── contract/
         │               ├── ContractCatalog.kt    # Metadata สำหรับ Contract Explorer tab
@@ -115,23 +117,24 @@
 | โมดูล | หน้าที่ความรับผิดชอบ (Responsibilities) |
 | :--- | :--- |
 | **`config.py`** | โหลดค่า Environment จาก `.env` ผ่าน `pydantic-settings` จัดการค่าเริ่มต้นของ `MT5_MOCK_MODE`, `JWT_SECRET_KEY`, `ALLOWED_ORIGINS` (กรอง wildcard `*`), `WS_STREAM_INTERVAL_MS` และค่าตั้งค่า Telegram (`TELEGRAM_ENABLED`, `TELEGRAM_BOT_TOKEN`, `allowed_telegram_chat_ids`) พร้อม `configure_logging` |
-| **`schemas.py`** | กำหนด Data Contract ด้วย Pydantic v2 (`ConfigDict(extra="forbid")`) ครอบคลุม Enum (`OrderSide`, `OrderType`, `OrderStatus`, `WsEventType`), Auth (`LoginRequest`, `TokenResponse`), Trading (`AccountSummaryResponse`, `PositionDto`, `PendingOrderDto`, `OrderExecuteRequest`, `OrderModifyRequest`, `OrderResponse`, `OrderCloseResponse`), Streaming (`MarketTickDto`, `WsStreamEnvelope`) และ Telegram (`TelegramAlertPreferences`, `TelegramStatusResponse`, `TelegramTestRequest`, `TelegramTestResponse`) |
+| **`schemas.py`** | กำหนด Data Contract ด้วย Pydantic v2 (`ConfigDict(extra="forbid")`) ครอบคลุม Enum (`OrderSide`, `OrderType`, `OrderStatus`, `CandleTimeframe`, `WsEventType`), Auth (`LoginRequest`, `TokenResponse`), Trading (`AccountSummaryResponse`, `PositionDto`, `PendingOrderDto`, `OrderExecuteRequest`, `OrderModifyRequest`, `OrderResponse`, `OrderCloseResponse`), Market History (`CandleDto`, `MarketHistoryResponse`), Streaming (`MarketTickDto`, `WsStreamEnvelope`) และ Telegram (`TelegramAlertPreferences`, `TelegramStatusResponse`, `TelegramTestRequest`, `TelegramTestResponse`) |
 | **`security.py`** | ออกและตรวจสอบ JWT ด้วย PyJWT (`HS256`) โดยฝัง `sub` (`account_id`), `server`, `iat`, `exp` และมี FastAPI dependency `get_current_account` สำหรับตรวจสอบ Bearer Token ในทุก Protected Endpoint |
-| **`mt5_gateway.py`** | กำหนด Interface `Mt5GatewayProtocol` พร้อม Driver 2 ตัว:<br>1. **`RealMt5Gateway`**: เรียกใช้ `MetaTrader5` Python SDK บน Windows (หุ้มด้วย `asyncio.to_thread` เพื่อไม่ให้ Block event loop) รองรับ Lifecycle (`startup`, `authenticate`, `shutdown`), Order execution (`TRADE_ACTION_DEAL` / `PENDING`), Modify SL/TP (`TRADE_ACTION_SLTP`) และการปิด Position ทั้งหมดหรือบางส่วน<br>2. **`SimulationMt5Gateway`**: ทำงานเมื่อ `MT5_MOCK_MODE=true` จำลอง Bid/Ask ticks, Account equity, Position PnL, Partial close และ Error states สำหรับ Linux CI/CD และเครื่องพัฒนาที่ไม่มี MT5 |
+| **`mt5_gateway.py`** | กำหนด Interface `Mt5GatewayProtocol` พร้อม Driver 2 ตัว:<br>1. **`RealMt5Gateway`**: เรียกใช้ `MetaTrader5` Python SDK บน Windows (หุ้มด้วย `asyncio.to_thread` เพื่อไม่ให้ Block event loop) รองรับ Lifecycle (`startup`, `authenticate`, `shutdown`), Historical OHLCV (`copy_rates_from_pos`), Order execution (`TRADE_ACTION_DEAL` / `PENDING`), Modify SL/TP (`TRADE_ACTION_SLTP`) และการปิด Position ทั้งหมดหรือบางส่วน<br>2. **`SimulationMt5Gateway`**: ทำงานเมื่อ `MT5_MOCK_MODE=true` จำลอง Bid/Ask ticks, Historical OHLCV candles ที่เชื่อมกับราคาปัจจุบัน, Account equity, Position PnL, Partial close และ Error states สำหรับ Linux CI/CD และเครื่องพัฒนาที่ไม่มี MT5 |
 | **`telegram_service.py`** | จัดการ Two-Way Telegram Bot แบบ Asynchronous ด้วย `httpx.AsyncClient`:<br>• **Gatekeeper**: ตรวจสอบทุก Inbound message/callback แบบ Fail-closed ให้ผ่านเฉพาะ `TELEGRAM_ALLOWED_CHAT_IDS`<br>• **Outbound Alerts**: ส่ง HTML notification (พร้อม `html.escape`) เมื่อเปิด/ปิดออเดอร์, Margin ต่ำกว่าเกณฑ์ (พร้อม Cooldown 300 วินาที), MT5 หลุด/ต่อกลับ และสรุปผลรายวัน<br>• **Inbound Commands**: รองรับ `/status`, `/positions` (พร้อมปุ่ม Inline Close + Confirm), `/buy`, `/sell` และ `/closeall` (พร้อมปุ่มยืนยัน) |
-| **`main.py`** | จุดเริ่มต้น FastAPI จัดการ `lifespan` (เปิด/ปิด MT5 Gateway และ Telegram Polling), CORS middleware, Exception Handlers แปลง Gateway errors เป็น `ApiError` JSON มาตรฐาน และประกาศ REST Endpoints + WebSocket `/api/v1/ws/stream` |
+| **`main.py`** | จุดเริ่มต้น FastAPI จัดการ `lifespan` (เปิด/ปิด MT5 Gateway และ Telegram Polling), CORS middleware, Exception Handlers แปลง Gateway errors เป็น `ApiError` JSON มาตรฐาน และประกาศ REST Endpoints (`/market/history`, `/orders`, `/telegram/*`) + WebSocket `/api/v1/ws/stream` |
 
 ### 2.2 Android Client (`app/src/main/java/com/example/`)
 
 | โมดูล | หน้าที่ความรับผิดชอบ (Responsibilities) |
 | :--- | :--- |
-| **`data/model/ApiModels.kt`** | Moshi DTOs (`@JsonClass(generateAdapter = true)`) ที่ Map ชื่อ Field แบบ `snake_case` ตรงกับ `backend/src/schemas.py` 1:1 ทุกตัว |
-| **`data/remote/Mt5ApiService.kt`** | Retrofit Interface สำหรับ REST API ทั้งหมด (`/auth/login`, `/account/summary`, `/orders`, `/orders/{ticket}`, `/telegram/settings`, `/telegram/test`) |
+| **`data/model/ApiModels.kt`** | Moshi DTOs (`@JsonClass(generateAdapter = true)`) ที่ Map ชื่อ Field แบบ `snake_case` ตรงกับ `backend/src/schemas.py` 1:1 ทุกตัว (รวมถึง `CandleDto`, `CandleTimeframe` และ `MarketHistoryResponse`) |
+| **`data/remote/Mt5ApiService.kt`** | Retrofit Interface สำหรับ REST API ทั้งหมด (`/auth/login`, `/account/summary`, `/market/history`, `/orders`, `/orders/{ticket}`, `/telegram/settings`, `/telegram/test`) |
 | **`data/remote/Mt5WebSocketClient.kt`** | OkHttp WebSocket Client ที่เชื่อมต่อ `/api/v1/ws/stream` พร้อมส่ง Bearer Token, Parse `WsStreamEnvelope` เป็น `WsStreamEvent` Flow และทำ **Exponential Backoff Reconnect** อัตโนมัติเมื่อสัญญาณหลุด |
 | **`data/repository/TradingRepository.kt`** | เก็บ `AuthSession` (รวม `accessToken`) ไว้ในหน่วยความจำ (`StateFlow`) ห้ามบันทึกลง Disk แบบ Plaintext และจัดการ `safeApiCall` แปลง Error Body เป็นข้อความที่เข้าใจง่าย |
 | **`ui/AppShell.kt`** | โครงหลักแบบ Responsive ใช้ `WindowWidthSizeClass` สลับระหว่าง `NavigationBar` (มือถือ) และ `NavigationRail` (แท็บเล็ต) พร้อม Tab: **Trade**, **Orders**, และ **Contract** |
-| **`ui/trading/TradingViewModel.kt`** | จัดการ `TradingUiState` ด้วย `StateFlow`, Validate input ก่อนส่งคำสั่ง, รวม Tick/Position updates จาก WebSocket เข้ากับ `AccountSummaryResponse` แบบ Real-time และจัดการ State ของ `TelegramSettingsSheet` |
-| **`ui/trading/TradingDashboardScreen.kt` & `TradingComponents.kt`** | แสดงหน้า Login, Account Header (พร้อม Badge สถานะ **MT5** และ **Telegram**), Market Watch Ticker, Order Ticket (`MARKET`/`LIMIT`/`STOP` + Presets), Open Positions, Dialogs ยืนยัน/แก้ไข/ปิดออเดอร์ และ `TelegramSettingsSheet` (`ModalBottomSheet`) |
+| **`ui/trading/TradingViewModel.kt`** | จัดการ `TradingUiState` ด้วย `StateFlow`, Validate input ก่อนส่งคำสั่ง, โหลดข้อมูลกราฟย้อนหลัง (`fetchMarketHistory`), รวม Tick/Position updates จาก WebSocket เพื่ออัปเดตแท่งเทียนล่าสุดแบบ Real-time และจัดการ State ของ `TelegramSettingsSheet` |
+| **`ui/trading/TradingChartCard.kt`** | กราฟการเงิน Interactive ด้วย **Vico Compose M3** รองรับสลับโหมด **Candlestick** (พร้อมเส้น SMA-8) และ **Line** (Gradient Area), ตัวเลือก Timeframe (`M1`–`D1`), Pinch-to-Zoom, Scroll แนวนอน และ Crosshair Marker แสดง OHLC แบบละเอียด |
+| **`ui/trading/TradingDashboardScreen.kt` & `TradingComponents.kt`** | แสดงหน้า Login, Account Header (พร้อม Badge สถานะ **MT5** และ **Telegram**), Interactive Chart, Market Watch Ticker, Order Ticket (`MARKET`/`LIMIT`/`STOP` + Presets), Open Positions, Dialogs ยืนยัน/แก้ไข/ปิดออเดอร์ และ `TelegramSettingsSheet` (`ModalBottomSheet`) |
 | **`ui/contract/*`** | หน้า Contract Explorer แสดงสเปค Endpoints, Data Models (Kotlin ↔ Python), Monorepo Tree และ CI Jobs |
 
 ---
@@ -155,7 +158,7 @@
    - `POSITION_UPDATE`: อัปเดต Floating PnL ของแต่ละ Position พร้อม `account_equity`
    - `ACCOUNT_HEARTBEAT`: ยืนยัน Equity ล่าสุด
    - `ERROR`: กรณี Gateway ขาดการเชื่อมต่อชั่วคราว
-4. Android `Mt5WebSocketClient` อัปเดต `marketTicks` และ `accountSummary` แบบ Live และหากหลุดการเชื่อมต่อจะ Reconnect ด้วย Exponential Backoff (`1s -> 2s -> 4s -> ... -> 30s`)
+4. Android `Mt5WebSocketClient` อัปเดต `marketTicks`, `accountSummary` และ `TradingViewModel.applyTickToCandles()` เพื่ออัปเดต High/Low/Close ของแท่งเทียนปัจจุบันหรือเปิดแท่งใหม่ตาม Timeframe แบบ Real-time หากหลุดการเชื่อมต่อจะ Reconnect ด้วย Exponential Backoff (`1s -> 2s -> 4s -> ... -> 30s`)
 
 ### 3.3 Two-Way Telegram Flow
 
@@ -176,6 +179,7 @@
 | `PositionDto` / `PendingOrderDto` | `PositionDto` / `PendingOrderDto` | Summary, `PATCH /orders/{ticket}`, WS |
 | `OrderExecuteRequest` / `OrderResponse` | `OrderExecuteRequest` / `OrderResponse` | `POST /api/v1/orders` |
 | `OrderModifyRequest` / `OrderCloseResponse` | `OrderModifyRequest` / `OrderCloseResponse` | `PATCH` / `DELETE /api/v1/orders/{ticket}` |
+| `CandleTimeframe` / `CandleDto` / `MarketHistoryResponse` | `CandleTimeframe` / `CandleDto` / `MarketHistoryResponse` | `GET /api/v1/market/history` |
 | `MarketTickDto` / `WsStreamEnvelope` | `MarketTickDto` / `WsStreamEnvelope` | `WS /api/v1/ws/stream` |
 | `TelegramAlertPreferences` / `TelegramStatusResponse` | `TelegramAlertPreferences` / `TelegramStatusResponse` | `GET` / `PUT /api/v1/telegram/settings` |
 | `TelegramTestRequest` / `TelegramTestResponse` | `TelegramTestRequest` / `TelegramTestResponse` | `POST /api/v1/telegram/test` |

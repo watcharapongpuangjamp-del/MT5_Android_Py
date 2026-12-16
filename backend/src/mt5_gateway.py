@@ -4,14 +4,17 @@ import asyncio
 import logging
 import random
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from typing import Dict, List, Optional, Protocol
 
 from .config import Settings, get_settings
 from .schemas import (
     AccountSummaryResponse,
+    CandleDto,
+    CandleTimeframe,
     LoginRequest,
+    MarketHistoryResponse,
     MarketTickDto,
     OrderCloseResponse,
     OrderExecuteRequest,
@@ -91,6 +94,15 @@ class Mt5GatewayProtocol(Protocol):
 
     async def get_market_tick(self, symbol: str) -> MarketTickDto:
         """Fetch latest Bid/Ask tick and spread in points for a symbol."""
+        ...
+
+    async def get_market_history(
+        self,
+        symbol: str,
+        timeframe: CandleTimeframe = CandleTimeframe.H1,
+        count: int = 60,
+    ) -> MarketHistoryResponse:
+        """Fetch historical OHLCV candles for a symbol and timeframe."""
         ...
 
 
@@ -467,6 +479,49 @@ class RealMt5Gateway:
 
         return await asyncio.to_thread(_tick)
 
+    async def get_market_history(
+        self,
+        symbol: str,
+        timeframe: CandleTimeframe = CandleTimeframe.H1,
+        count: int = 60,
+    ) -> MarketHistoryResponse:
+        def _history() -> MarketHistoryResponse:
+            self._ensure_initialized_sync()
+            sym = symbol.upper()
+            mt5.symbol_select(sym, True)
+            tf_map = {
+                CandleTimeframe.M1: mt5.TIMEFRAME_M1,
+                CandleTimeframe.M5: mt5.TIMEFRAME_M5,
+                CandleTimeframe.M15: mt5.TIMEFRAME_M15,
+                CandleTimeframe.M30: mt5.TIMEFRAME_M30,
+                CandleTimeframe.H1: mt5.TIMEFRAME_H1,
+                CandleTimeframe.H4: mt5.TIMEFRAME_H4,
+                CandleTimeframe.D1: mt5.TIMEFRAME_D1,
+            }
+            rates = mt5.copy_rates_from_pos(sym, tf_map[timeframe], 0, count)
+            if rates is None or len(rates) == 0:
+                raise OrderValidationError(f"Historical bars unavailable for {sym}")
+            candles: List[CandleDto] = []
+            for bar in rates:
+                candles.append(
+                    CandleDto(
+                        timestamp=datetime.fromtimestamp(int(bar["time"]), tz=timezone.utc),
+                        open=float(bar["open"]),
+                        high=float(bar["high"]),
+                        low=float(bar["low"]),
+                        close=float(bar["close"]),
+                        volume=int(bar["tick_volume"]),
+                    )
+                )
+            return MarketHistoryResponse(
+                symbol=sym,
+                timeframe=timeframe,
+                candles=candles,
+                updated_at=datetime.now(timezone.utc),
+            )
+
+        return await asyncio.to_thread(_history)
+
 
 @dataclass
 class _SimSymbolSpec:
@@ -751,6 +806,69 @@ class SimulationMt5Gateway:
             ask=ask,
             spread_points=spec.spread_points,
             timestamp=datetime.now(timezone.utc),
+        )
+
+    async def get_market_history(
+        self,
+        symbol: str,
+        timeframe: CandleTimeframe = CandleTimeframe.H1,
+        count: int = 60,
+    ) -> MarketHistoryResponse:
+        self._ensure_connected()
+        sym = symbol.upper()
+        spec = self._quotes.get(sym)
+        if spec is None:
+            raise OrderValidationError(f"Unsupported symbol: {sym}")
+
+        tf_minutes = {
+            CandleTimeframe.M1: 1,
+            CandleTimeframe.M5: 5,
+            CandleTimeframe.M15: 15,
+            CandleTimeframe.M30: 30,
+            CandleTimeframe.H1: 60,
+            CandleTimeframe.H4: 240,
+            CandleTimeframe.D1: 1440,
+        }[timeframe]
+        step_delta = timedelta(minutes=tf_minutes)
+        now = datetime.now(timezone.utc)
+        bucket_epoch = int(now.timestamp()) // (tf_minutes * 60) * (tf_minutes * 60)
+        latest_ts = datetime.fromtimestamp(bucket_epoch, tz=timezone.utc)
+
+        rng = random.Random(f"{sym}:{timeframe.value}")
+        scale = max(spec.point * 18.0, spec.bid * 0.0008 * (tf_minutes**0.35))
+        closes: List[float] = [spec.bid]
+        for _ in range(count - 1):
+            prev_close = closes[-1]
+            delta = rng.uniform(-scale, scale)
+            closes.append(round(max(spec.point * 10, prev_close - delta), spec.digits))
+        closes.reverse()
+        closes[-1] = spec.bid
+
+        candles: List[CandleDto] = []
+        for idx in range(count):
+            bar_ts = latest_ts - step_delta * (count - 1 - idx)
+            bar_close = closes[idx]
+            bar_open = closes[idx - 1] if idx > 0 else round(bar_close - scale * 0.25, spec.digits)
+            wick_up = abs(rng.uniform(0.15, 0.85) * scale)
+            wick_down = abs(rng.uniform(0.15, 0.85) * scale)
+            bar_high = round(max(bar_open, bar_close) + wick_up, spec.digits)
+            bar_low = round(max(spec.point, min(bar_open, bar_close) - wick_down), spec.digits)
+            candles.append(
+                CandleDto(
+                    timestamp=bar_ts,
+                    open=round(bar_open, spec.digits),
+                    high=bar_high,
+                    low=bar_low,
+                    close=round(bar_close, spec.digits),
+                    volume=rng.randint(80, 950),
+                )
+            )
+
+        return MarketHistoryResponse(
+            symbol=sym,
+            timeframe=timeframe,
+            candles=candles,
+            updated_at=now,
         )
 
 

@@ -201,6 +201,40 @@ class MarketTickDto(BaseModel):
     timestamp: datetime
 
 
+class CandleTimeframe(str, Enum):
+    M1 = "M1"
+    M5 = "M5"
+    M15 = "M15"
+    M30 = "M30"
+    H1 = "H1"
+    H4 = "H4"
+    D1 = "D1"
+
+
+class CandleDto(BaseModel):
+    """Single OHLCV historical bar aligned 1:1 with Android Vico chart models."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    timestamp: datetime
+    open: float = Field(..., gt=0.0)
+    high: float = Field(..., gt=0.0)
+    low: float = Field(..., gt=0.0)
+    close: float = Field(..., gt=0.0)
+    volume: int = Field(default=0, ge=0)
+
+
+class MarketHistoryResponse(BaseModel):
+    """GET /api/v1/market/history response payload."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    symbol: str = Field(..., min_length=2, max_length=24)
+    timeframe: CandleTimeframe
+    candles: List[CandleDto] = Field(default_factory=list)
+    updated_at: datetime
+
+
 class WsStreamEnvelope(BaseModel):
     """WS /api/v1/ws/stream typed message envelope."""
 

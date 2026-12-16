@@ -1,6 +1,9 @@
 package com.example
 
 import com.example.data.model.AccountSummaryResponse
+import com.example.data.model.CandleDto
+import com.example.data.model.CandleTimeframe
+import com.example.data.model.MarketHistoryResponse
 import com.example.data.model.MarketTickDto
 import com.example.data.model.OrderCloseResponse
 import com.example.data.model.OrderExecuteRequest
@@ -18,6 +21,7 @@ import com.example.data.model.WsStreamEnvelope
 import com.example.data.remote.WsStreamEvent
 import com.example.data.repository.AuthSession
 import com.example.data.repository.TradingRepository
+import com.example.ui.trading.ChartMode
 import com.example.ui.trading.ConnectionStatus
 import com.example.ui.trading.TradingViewModel
 import kotlinx.coroutines.Dispatchers
@@ -206,6 +210,60 @@ class TradingViewModelTest {
       advanceUntilIdle()
       assertEquals("Test ping delivered to 1 chat(s).", viewModel.uiState.value.statusMessage)
     }
+
+  @Test
+  fun chartLoadsHistorySwitchesTimeframeAndUpdatesLiveCandleFromTicks() =
+    runTest(testDispatcher) {
+      val repo = FakeTradingRepository()
+      val viewModel = TradingViewModel(repo)
+
+      viewModel.onAccountIdChange("10020030")
+      viewModel.onPasswordChange("valid-pass")
+      viewModel.connect()
+      advanceUntilIdle()
+
+      assertEquals(ChartMode.CANDLESTICK, viewModel.uiState.value.chartMode)
+      assertEquals(CandleTimeframe.H1, viewModel.uiState.value.selectedTimeframe)
+      assertEquals(3, viewModel.uiState.value.candles.size)
+
+      // Live tick updates last candle close/high within same hour bucket
+      repo.streamFlow.emit(
+        WsStreamEvent.Message(
+          WsStreamEnvelope(
+            eventType = WsEventType.TICK,
+            timestamp = "2026-12-16T10:15:00Z",
+            tick = MarketTickDto("EURUSD", 1.0910, 1.0912, 2, "2026-12-16T10:15:00Z"),
+          )
+        )
+      )
+      advanceUntilIdle()
+      val updatedLast = viewModel.uiState.value.candles.last()
+      assertEquals(1.0910, updatedLast.close, 0.0001)
+      assertEquals(1.0910, updatedLast.high, 0.0001)
+
+      // Next hour bucket opens a new candle
+      repo.streamFlow.emit(
+        WsStreamEvent.Message(
+          WsStreamEnvelope(
+            eventType = WsEventType.TICK,
+            timestamp = "2026-12-16T11:02:00Z",
+            tick = MarketTickDto("EURUSD", 1.0925, 1.0927, 2, "2026-12-16T11:02:00Z"),
+          )
+        )
+      )
+      advanceUntilIdle()
+      assertEquals(4, viewModel.uiState.value.candles.size)
+      assertEquals(1.0910, viewModel.uiState.value.candles.last().open, 0.0001)
+      assertEquals(1.0925, viewModel.uiState.value.candles.last().close, 0.0001)
+
+      viewModel.selectChartMode(ChartMode.LINE)
+      assertEquals(ChartMode.LINE, viewModel.uiState.value.chartMode)
+
+      viewModel.selectTimeframe(CandleTimeframe.M15)
+      advanceUntilIdle()
+      assertEquals(CandleTimeframe.M15, viewModel.uiState.value.selectedTimeframe)
+      assertEquals(3, viewModel.uiState.value.candles.size)
+    }
 }
 
 private class FakeTradingRepository : TradingRepository {
@@ -346,6 +404,25 @@ private class FakeTradingRepository : TradingRepository {
         sent = true,
         deliveredChatCount = 1,
         message = "Test ping delivered to 1 chat(s).",
+      )
+    )
+
+  override suspend fun getMarketHistory(
+    symbol: String,
+    timeframe: CandleTimeframe,
+    count: Int,
+  ): Result<MarketHistoryResponse> =
+    Result.success(
+      MarketHistoryResponse(
+        symbol = symbol,
+        timeframe = timeframe,
+        candles =
+          listOf(
+            CandleDto("2026-12-16T08:00:00Z", 1.0830, 1.0850, 1.0820, 1.0845, 120),
+            CandleDto("2026-12-16T09:00:00Z", 1.0845, 1.0865, 1.0840, 1.0855, 150),
+            CandleDto("2026-12-16T10:00:00Z", 1.0855, 1.0870, 1.0848, 1.0860, 180),
+          ),
+        updatedAt = "2026-12-16T10:00:00Z",
       )
     )
 

@@ -24,6 +24,7 @@ def test_health_and_openapi_contract_routes_registered() -> None:
     assert "/api/v1/orders/{ticket}" in paths
     assert "patch" in paths["/api/v1/orders/{ticket}"]
     assert "delete" in paths["/api/v1/orders/{ticket}"]
+    assert "/api/v1/market/history" in paths
 
 
 def test_protected_routes_reject_unauthenticated_requests() -> None:
@@ -43,6 +44,7 @@ def test_protected_routes_reject_unauthenticated_requests() -> None:
         == 401
     )
     assert client.delete("/api/v1/orders/700101").status_code == 401
+    assert client.get("/api/v1/market/history?symbol=EURUSD").status_code == 401
 
 
 def test_pending_order_requires_price_validation() -> None:

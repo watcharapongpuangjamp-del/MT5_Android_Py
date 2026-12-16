@@ -2,6 +2,7 @@ package com.example.data.remote
 
 import com.example.data.model.AccountSummaryResponse
 import com.example.data.model.LoginRequest
+import com.example.data.model.MarketHistoryResponse
 import com.example.data.model.OrderCloseResponse
 import com.example.data.model.OrderExecuteRequest
 import com.example.data.model.OrderModifyRequest
@@ -72,4 +73,12 @@ interface Mt5ApiService {
     @Header("Authorization") bearerToken: String,
     @Body request: TelegramTestRequest = TelegramTestRequest(),
   ): Response<TelegramTestResponse>
+
+  @GET("api/v1/market/history")
+  suspend fun getMarketHistory(
+    @Header("Authorization") bearerToken: String,
+    @Query("symbol") symbol: String,
+    @Query("timeframe") timeframe: String,
+    @Query("count") count: Int = 60,
+  ): Response<MarketHistoryResponse>
 }

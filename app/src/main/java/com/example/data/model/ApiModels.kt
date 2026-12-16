@@ -194,3 +194,31 @@ data class TelegramTestResponse(
   @Json(name = "message") val message: String,
 )
 
+enum class CandleTimeframe(val label: String, val durationSeconds: Long) {
+  @Json(name = "M1") M1("M1", 60L),
+  @Json(name = "M5") M5("M5", 300L),
+  @Json(name = "M15") M15("M15", 900L),
+  @Json(name = "M30") M30("M30", 1800L),
+  @Json(name = "H1") H1("H1", 3600L),
+  @Json(name = "H4") H4("H4", 14400L),
+  @Json(name = "D1") D1("D1", 86400L),
+}
+
+@JsonClass(generateAdapter = true)
+data class CandleDto(
+  @Json(name = "timestamp") val timestamp: String,
+  @Json(name = "open") val open: Double,
+  @Json(name = "high") val high: Double,
+  @Json(name = "low") val low: Double,
+  @Json(name = "close") val close: Double,
+  @Json(name = "volume") val volume: Int = 0,
+)
+
+@JsonClass(generateAdapter = true)
+data class MarketHistoryResponse(
+  @Json(name = "symbol") val symbol: String,
+  @Json(name = "timeframe") val timeframe: CandleTimeframe,
+  @Json(name = "candles") val candles: List<CandleDto> = emptyList(),
+  @Json(name = "updated_at") val updatedAt: String,
+)
+
