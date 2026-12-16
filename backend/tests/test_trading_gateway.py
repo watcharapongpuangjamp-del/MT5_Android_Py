@@ -210,4 +210,3 @@ def test_market_history_candles_and_validation() -> None:
         assert bad_sym.status_code == 422
     finally:
         app.dependency_overrides.clear()
-

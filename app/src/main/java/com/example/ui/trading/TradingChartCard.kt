@@ -19,9 +19,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.CandlestickChart
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -90,7 +90,6 @@ import com.patrykandpatrick.vico.core.cartesian.layer.CandlestickCartesianLayer
 import com.patrykandpatrick.vico.core.cartesian.layer.CandlestickCartesianLayer.Candle
 import com.patrykandpatrick.vico.core.cartesian.layer.LineCartesianLayer
 import com.patrykandpatrick.vico.core.cartesian.layer.absolute
-import com.patrykandpatrick.vico.core.cartesian.layer.asWick
 import com.patrykandpatrick.vico.core.cartesian.marker.CartesianMarker
 import com.patrykandpatrick.vico.core.cartesian.marker.CartesianMarkerVisibilityListener
 import com.patrykandpatrick.vico.core.cartesian.marker.DefaultCartesianMarker
@@ -192,7 +191,7 @@ fun MarketChartCard(
           )
           ChartModeChip(
             label = "Line",
-            icon = Icons.Filled.ShowChart,
+            icon = Icons.AutoMirrored.Filled.ShowChart,
             selected = chartMode == ChartMode.LINE,
             onClick = { onSelectMode(ChartMode.LINE) },
             testTag = "chart_mode_line",
@@ -524,11 +523,11 @@ private fun VicoInteractiveTradingChart(
 
   if (chartMode == ChartMode.CANDLESTICK) {
     val bullBody = rememberLineComponent(fill = fill(EmeraldPrimary), thickness = 7.dp)
-    val bullWick = rememberLineComponent(fill = fill(EmeraldPrimary), thickness = 1.5.dp).asWick()
+    val bullWick = rememberLineComponent(fill = fill(EmeraldPrimary), thickness = 1.dp)
     val bearBody = rememberLineComponent(fill = fill(CrimsonError), thickness = 7.dp)
-    val bearWick = rememberLineComponent(fill = fill(CrimsonError), thickness = 1.5.dp).asWick()
+    val bearWick = rememberLineComponent(fill = fill(CrimsonError), thickness = 1.dp)
     val neutralBody = rememberLineComponent(fill = fill(GoldAccent), thickness = 7.dp)
-    val neutralWick = rememberLineComponent(fill = fill(GoldAccent), thickness = 1.5.dp).asWick()
+    val neutralWick = rememberLineComponent(fill = fill(GoldAccent), thickness = 1.dp)
 
     val candlestickLayer =
       rememberCandlestickCartesianLayer(

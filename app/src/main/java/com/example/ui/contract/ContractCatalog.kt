@@ -381,7 +381,7 @@ object ContractCatalog {
       CiJobSpec(
         id = "android_ci",
         name = "android-ci",
-        runner = "ubuntu-latest • JDK 17 + Gradle",
+        runner = "ubuntu-latest • JDK 21 + Gradle",
         steps =
           listOf(
             "Run Android Lint (./gradlew lint)",

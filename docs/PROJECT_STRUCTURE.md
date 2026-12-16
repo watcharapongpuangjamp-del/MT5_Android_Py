@@ -226,8 +226,8 @@ Pipeline ทำงานอัตโนมัติเมื่อ **Push** ห�
 4. ตรวจสอบการจัดรูปแบบโค้ดด้วย `black --check src tests` (อิงค่า `line-length = 100` จาก `backend/pyproject.toml`)
 5. รัน Automated Test Suite ด้วย `pytest -v --tb=short` ภายใต้ `MT5_MOCK_MODE=true` ครอบคลุม `test_contract.py`, `test_trading_gateway.py` และ `test_telegram.py`
 
-### Job 2: `android-ci` (Ubuntu + JDK 17 + Gradle)
-1. Checkout โค้ดและติดตั้ง JDK 17 (`actions/setup-java@v5`) พร้อม `gradle/actions/setup-gradle@v6`
+### Job 2: `android-ci` (Ubuntu + JDK 21 + Gradle)
+1. Checkout โค้ดและติดตั้ง JDK 21 (`actions/setup-java@v5`) พร้อม `gradle/actions/setup-gradle@v6`
 2. เตรียม Gradle Wrapper (Bootstrap หากไม่มี) และสร้าง Ephemeral `debug.keystore` ด้วย `keytool` หากยังไม่มีไฟล์บน Runner
 3. รัน Android Lint (`./gradlew lint --no-daemon`)
 4. รัน JVM & Robolectric Unit Tests (`./gradlew testDebugUnitTest --no-daemon`)
