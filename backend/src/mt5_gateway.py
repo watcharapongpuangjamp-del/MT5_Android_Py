@@ -67,20 +67,24 @@ class Mt5GatewayProtocol(Protocol):
         """Fetch live balance, equity, margin, open positions, and pending orders."""
         ...
 
-    async def execute_order(
-        self, account_id: int, request: OrderExecuteRequest
-    ) -> OrderResponse:
+    async def execute_order(self, account_id: int, request: OrderExecuteRequest) -> OrderResponse:
         """Submit a market or pending order to MetaTrader 5."""
         ...
 
     async def modify_order(
-        self, account_id: int, ticket: int, request: OrderModifyRequest
+        self,
+        account_id: int,
+        ticket: int,
+        request: OrderModifyRequest,
     ) -> PositionDto:
         """Modify SL/TP on an open position or pending order."""
         ...
 
     async def close_order(
-        self, account_id: int, ticket: int, volume: Optional[float] = None
+        self,
+        account_id: int,
+        ticket: int,
+        volume: Optional[float] = None,
     ) -> OrderCloseResponse:
         """Close an open position (full or partial) or cancel a pending order."""
         ...
@@ -231,9 +235,7 @@ class RealMt5Gateway:
 
         return await asyncio.to_thread(_fetch)
 
-    async def execute_order(
-        self, account_id: int, request: OrderExecuteRequest
-    ) -> OrderResponse:
+    async def execute_order(self, account_id: int, request: OrderExecuteRequest) -> OrderResponse:
         def _send() -> OrderResponse:
             self._ensure_initialized_sync()
             symbol = request.symbol.upper()
@@ -256,26 +258,24 @@ class RealMt5Gateway:
 
             if request.order_type == OrderType.MARKET:
                 action = mt5.TRADE_ACTION_DEAL
-                mt5_type = (
-                    mt5.ORDER_TYPE_BUY
-                    if request.side == OrderSide.BUY
-                    else mt5.ORDER_TYPE_SELL
-                )
-                price = float(tick.ask if request.side == OrderSide.BUY else tick.bid)
+                if request.side == OrderSide.BUY:
+                    mt5_type = mt5.ORDER_TYPE_BUY
+                    price = float(tick.ask)
+                else:
+                    mt5_type = mt5.ORDER_TYPE_SELL
+                    price = float(tick.bid)
             else:
                 action = mt5.TRADE_ACTION_PENDING
                 if request.order_type == OrderType.LIMIT:
-                    mt5_type = (
-                        mt5.ORDER_TYPE_BUY_LIMIT
-                        if request.side == OrderSide.BUY
-                        else mt5.ORDER_TYPE_SELL_LIMIT
-                    )
+                    if request.side == OrderSide.BUY:
+                        mt5_type = mt5.ORDER_TYPE_BUY_LIMIT
+                    else:
+                        mt5_type = mt5.ORDER_TYPE_SELL_LIMIT
                 else:
-                    mt5_type = (
-                        mt5.ORDER_TYPE_BUY_STOP
-                        if request.side == OrderSide.BUY
-                        else mt5.ORDER_TYPE_SELL_STOP
-                    )
+                    if request.side == OrderSide.BUY:
+                        mt5_type = mt5.ORDER_TYPE_BUY_STOP
+                    else:
+                        mt5_type = mt5.ORDER_TYPE_SELL_STOP
                 price = float(request.price or tick.ask)
 
             mt5_request = {
@@ -309,11 +309,10 @@ class RealMt5Gateway:
                     f"MT5 rejected order retcode={result.retcode}: {result.comment}"
                 )
 
-            status = (
-                OrderStatus.FILLED
-                if request.order_type == OrderType.MARKET
-                else OrderStatus.PENDING
-            )
+            if request.order_type == OrderType.MARKET:
+                status = OrderStatus.FILLED
+            else:
+                status = OrderStatus.PENDING
             return OrderResponse(
                 ticket=int(result.order or result.deal),
                 symbol=symbol,
@@ -330,7 +329,10 @@ class RealMt5Gateway:
         return await asyncio.to_thread(_send)
 
     async def modify_order(
-        self, account_id: int, ticket: int, request: OrderModifyRequest
+        self,
+        account_id: int,
+        ticket: int,
+        request: OrderModifyRequest,
     ) -> PositionDto:
         def _modify() -> PositionDto:
             self._ensure_initialized_sync()
@@ -372,7 +374,10 @@ class RealMt5Gateway:
         return await asyncio.to_thread(_modify)
 
     async def close_order(
-        self, account_id: int, ticket: int, volume: Optional[float] = None
+        self,
+        account_id: int,
+        ticket: int,
+        volume: Optional[float] = None,
     ) -> OrderCloseResponse:
         def _close() -> OrderCloseResponse:
             self._ensure_initialized_sync()
@@ -407,11 +412,10 @@ class RealMt5Gateway:
                     raise OrderRejectedError(
                         f"Close failed: {getattr(res, 'comment', 'no response')}"
                     )
-                close_msg = (
-                    "Position closed"
-                    if close_vol == float(pos.volume)
-                    else "Partial close executed"
-                )
+                if close_vol == float(pos.volume):
+                    close_msg = "Position closed"
+                else:
+                    close_msg = "Partial close executed"
                 return OrderCloseResponse(
                     ticket=ticket,
                     closed=True,
@@ -577,9 +581,7 @@ class SimulationMt5Gateway:
             updated_at=datetime.now(timezone.utc),
         )
 
-    async def execute_order(
-        self, account_id: int, request: OrderExecuteRequest
-    ) -> OrderResponse:
+    async def execute_order(self, account_id: int, request: OrderExecuteRequest) -> OrderResponse:
         self._ensure_connected()
         self._init_account(account_id)
         symbol = request.symbol.upper()
@@ -657,7 +659,10 @@ class SimulationMt5Gateway:
         )
 
     async def modify_order(
-        self, account_id: int, ticket: int, request: OrderModifyRequest
+        self,
+        account_id: int,
+        ticket: int,
+        request: OrderModifyRequest,
     ) -> PositionDto:
         self._ensure_connected()
         self._init_account(account_id)
@@ -675,7 +680,10 @@ class SimulationMt5Gateway:
         raise OrderNotFoundError(f"Open position ticket {ticket} not found")
 
     async def close_order(
-        self, account_id: int, ticket: int, volume: Optional[float] = None
+        self,
+        account_id: int,
+        ticket: int,
+        volume: Optional[float] = None,
     ) -> OrderCloseResponse:
         self._ensure_connected()
         self._init_account(account_id)
@@ -698,8 +706,9 @@ class SimulationMt5Gateway:
                 msg = "Simulation position closed"
             else:
                 remaining = round(pos.volume - close_vol, 2)
+                updated_profit = round(pos.profit - realized_profit, 2)
                 positions[ticket] = pos.model_copy(
-                    update={"volume": remaining, "profit": round(pos.profit - realized_profit, 2)}
+                    update={"volume": remaining, "profit": updated_profit}
                 )
                 msg = f"Simulation partial close ({close_vol} lots); {remaining} remaining"
 

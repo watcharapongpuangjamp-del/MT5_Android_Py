@@ -71,7 +71,8 @@ app.add_middleware(
 
 @app.exception_handler(GatewayDisconnectedError)
 async def gateway_disconnected_handler(
-    _request: Request, exc: GatewayDisconnectedError
+    _request: Request,
+    exc: GatewayDisconnectedError,
 ) -> JSONResponse:
     error = ApiError(code="MT5_DISCONNECTED", message=str(exc))
     return JSONResponse(
@@ -81,9 +82,7 @@ async def gateway_disconnected_handler(
 
 
 @app.exception_handler(OrderValidationError)
-async def order_validation_handler(
-    _request: Request, exc: OrderValidationError
-) -> JSONResponse:
+async def order_validation_handler(_request: Request, exc: OrderValidationError) -> JSONResponse:
     error = ApiError(code="ORDER_VALIDATION_ERROR", message=str(exc))
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -92,9 +91,7 @@ async def order_validation_handler(
 
 
 @app.exception_handler(OrderRejectedError)
-async def order_rejected_handler(
-    _request: Request, exc: OrderRejectedError
-) -> JSONResponse:
+async def order_rejected_handler(_request: Request, exc: OrderRejectedError) -> JSONResponse:
     error = ApiError(code="ORDER_REJECTED", message=str(exc))
     return JSONResponse(
         status_code=status.HTTP_400_BAD_REQUEST,
@@ -103,9 +100,7 @@ async def order_rejected_handler(
 
 
 @app.exception_handler(OrderNotFoundError)
-async def order_not_found_handler(
-    _request: Request, exc: OrderNotFoundError
-) -> JSONResponse:
+async def order_not_found_handler(_request: Request, exc: OrderNotFoundError) -> JSONResponse:
     error = ApiError(code="ORDER_NOT_FOUND", message=str(exc))
     return JSONResponse(
         status_code=status.HTTP_404_NOT_FOUND,

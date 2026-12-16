@@ -44,7 +44,10 @@ class Settings(BaseSettings):
     mt5_password: Optional[str] = Field(default=None, alias="MT5_PASSWORD", repr=False)
 
     ws_stream_interval_ms: int = Field(
-        default=1000, ge=100, le=30000, alias="WS_STREAM_INTERVAL_MS"
+        default=1000,
+        ge=100,
+        le=30000,
+        alias="WS_STREAM_INTERVAL_MS",
     )
     mt5_default_symbols_raw: str = Field(
         default="EURUSD,GBPUSD,USDJPY,XAUUSD,BTCUSD",
